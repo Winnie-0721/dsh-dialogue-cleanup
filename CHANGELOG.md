@@ -1,6 +1,35 @@
 # 变更记录
 
-## Unreleased
+## 1.2.1
+
+### 修复：`Config` 不是原生 Schemastery 节点，启用插件即让 Host 崩溃
+
+**症状**：启用 `dsh-dialogue-cleanup` 后 DSH 桌面端启动失败，Host 退出码 1，日志为
+`TypeError: client-modules: object schema has no dict`（`internal/status` 监听器异常
+→ `fatal load failure`）。2026-12-21 13:39 与 15:38 两次崩溃都是它。
+
+**根因**：`lib/config.js` 的 `Config` 是手写的可调用对象，只挂了 `~standard`、
+`validate`、`meta = {}` 和一份 JSON Schema 风格的 `type: "object"` / `properties`。
+Cordis 校验配置时只读 `Config['~standard'].validate`，所以插件自身能加载；但 DSH 0.3 的
+`@deepseek-ai/dsh-client-modules` 在激活时会对 `fiber.runtime.Config` 做原生 Schemastery
+内省：`"toJSON" in schema && hasSyncedFields(schema)` → `topFields(node)` 看到
+`type === "object"` 就取 `node.dict`，手写对象没有 `dict`，于是抛错并打断整次启动。
+
+**修法**：
+
+- `Config` 改为真正的 `Schema.object({...})`（`@deepseek-ai/schemastery`），字段节点用
+  `Schema.boolean()` / `Schema.string()` / `Schema.natural().min().max()` +
+  `.default().description()` 构造；全部是普通（非 volatile）字段，`hasSyncedFields(Config)`
+  为 `false`，不会向浏览器同步配置。不再手工覆盖 `toJSON` / `~standard` / `meta`。
+- `package.json` 新增 `dependencies: { "@deepseek-ai/schemastery": "^3.20.0" }` 并提交
+  `package-lock.json`。`link:` 安装时 realpath 在 profile 之外，裸包名只有插件自己的
+  `node_modules` 能保证解析（此前「零依赖自实现」正是为了绕开这个问题）。
+- `resolveConfig()` 保持不变：仍是面向脏输入的宽松归一（越界/类型错退回默认，供
+  `apply()` 直接调用）；`Config` 负责 Cordis/设置页/宿主内省所需的严格校验。
+- 删除 `Config.validate`、`Config.toJsonSchema()`、`toJSON()` 返回扁平 JSON Schema 的旧
+  行为；`Config.toJSON()` 现在是 Schemastery 的 `{ uid, refs }` 信封，可 `new Schema(json)` 还原。
+- 新增 `test/host-client-modules-compat.test.mjs`：复刻 `topFields`/`hasSyncedFields`
+  与 `dsh-settings` 的 `new Schema(toJSON())` 还原路径，含「旧式手写对象仍会报同一错误」的负向对照。
 
 ### 修复：投影缓存根位置是普通文件时，把「本来就没有缓存」报成了降级
 

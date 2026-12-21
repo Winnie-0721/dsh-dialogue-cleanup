@@ -170,6 +170,10 @@ silent for `blank` rows (199 of 254 on a measured profile — a wall of UUIDs wo
 
 All tunables live in the plugin `Config` (`lib/config.js`), so a user's patch layer survives
 upgrades. A matching override **replaces the whole `config`** — write every field you care about.
+`Config` is a native `@deepseek-ai/schemastery` `Schema.object` (a real dependency in
+`package.json`), because DSH 0.3's `dsh-client-modules` introspects it as a Schemastery node
+(`type` / `dict` / `meta`) on every activation — a hand-written schema look-alike crashes the Host
+with `client-modules: object schema has no dict`. All fields are plain (non-volatile) config.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -220,6 +224,9 @@ They are reported truthfully rather than papered over:
 ## Development and acceptance
 
 ```sh
+# Install the one runtime dependency (@deepseek-ai/schemastery, pinned by package-lock.json)
+npm ci --no-audit --no-fund
+
 # Full gate: node --check + migration/contract/render/release regression suites
 node scripts/run-tests.mjs
 
@@ -236,8 +243,8 @@ node scripts/render-shot.mjs
 > `test/*.test.mjs` itself and hands the list to `node --test`, so all three Node versions
 > and both platforms behave identically (covered by CI).
 
-The suites are currently **302 tests across 18 files** (3 of them are platform-specific, so
-each platform actually runs 299):
+The suites are currently **308 tests across 19 files** (3 of them are platform-specific, so
+each platform actually runs 305):
 
 | Suite | Covers |
 |---|---|
@@ -259,6 +266,7 @@ each platform actually runs 299):
 | `transaction-boundary.test.mjs` | delete × concurrency boundaries: a title read in flight, a batch with one refused and one malformed id, audit in flight / failing, and the three projection-cache states (normal / symlink fail-closed / root path anomaly) |
 | `title-async-prototype.test.mjs` | **a prototype, not a production path**: the reference merge state machine from `docs/TITLE-ASYNC-DESIGN.md`, checked against a gate-controlled fake host (first paint unblocked, no stuck `pending`, late token rejected, deleted row not resurrected, `empty` ≠ `unreadable`) |
 | `classification.test.mjs` | session **classification** is three-state: a row seen only in the summary path must come back as `unknown`, never as `main`; evidence only accumulates (a missing field is not a counter-proof); plus a handler-level case pinning `GET /list?kind=unknown` through the HTTP whitelist |
+| `host-client-modules-compat.test.mjs` | `Config` must be a native Schemastery node: mirrors `dsh-client-modules`' `topFields` / `hasSyncedFields` and `dsh-settings`' `new Schema(toJSON())` round trip, and keeps a negative control proving the old hand-written schema shape still throws `object schema has no dict` |
 
 Two of these exist because the corresponding bug actually shipped and was caught afterwards:
 
@@ -288,7 +296,7 @@ Two of these exist because the corresponding bug actually shipped and was caught
 | `docs/RELEASING.md` | version rules and the release chain |
 | `scripts/release.ps1` | version bump + gate (+ CI pack/release) |
 | `scripts/render-shot.mjs` | regenerates the documentation screenshots |
-| `test/` | the 302-test regression suite |
+| `test/` | the 308-test regression suite |
 
 ## License
 

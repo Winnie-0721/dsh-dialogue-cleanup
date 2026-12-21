@@ -74,7 +74,8 @@ jobs:
       #     而这里钉的是 node 22.14.0 → `npm install -g npm@latest` 会 EBADENGINE 失败，
       #     publish 根本没跑到（参考仓库 v1.1.6 第一次失败就是这个）。
       #  2) `npm stage` 子命令要较新的 11.x（11.8.0 还没有）。`^11.5.1` 解析到最新 11.x，两全。
-      # 本包无依赖、无构建：不跑 npm ci（没有 package-lock.json 会直接失败），
+      # 本包有一个运行时依赖（@deepseek-ai/schemastery，见 package.json），由 npm 在
+      # 安装/发布时解析；publish job 只做打包发布，不需要跑测试，所以不装依赖。
       # checkout 下来就是发布内容。
       - run: npm install -g "npm@^11.5.1"
 

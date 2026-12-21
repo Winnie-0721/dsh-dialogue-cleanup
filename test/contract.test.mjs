@@ -16,6 +16,7 @@ import {
   sendJson,
 } from "../lib/http.js";
 import { resolveConfig, DEFAULTS, Config } from "../lib/config.js";
+import Schema from "@deepseek-ai/schemastery";
 import { createService } from "../lib/service.js";
 
 /** 最小 req 替身。 */
@@ -261,49 +262,88 @@ test("resolveConfig：空/非法输入全部落到默认值", () => {
   assert.deepEqual(resolveConfig({}), expected);
 });
 
-test("Config 实现 Standard Schema v1（Cordis 读的就是 ~standard.validate）", () => {
-  assert.equal(typeof Config["~standard"]?.validate, "function");
+test("Config 是原生 Schemastery schema（Standard Schema + 可内省节点）", () => {
+  // 【回归 · 2026-12-21】自拼的 `{ type: "object", properties }` 对象会被
+  // dsh-client-modules 的 hasSyncedFields 当成 Schemastery object 节点，然后
+  // `part(node, "dict")` 抛 `object schema has no dict` 把整个 Host 打崩。
+  // 这里钉死原生节点的形状，不再允许用手工对象冒充。
+  assert.equal(Config[Symbol.for("schemastery")], true, "必须是 Schemastery 实例");
+  assert.equal(Config.type, "object");
+  assert.equal(typeof Config.dict, "object");
+  assert.ok(Config.meta && typeof Config.meta === "object", "meta 必须存在且是对象");
+  assert.equal(typeof Config["~standard"]?.validate, "function", "Standard Schema v1");
   assert.equal(Config["~standard"].version, 1);
+  assert.equal(typeof Config.toJSON, "function");
+  assert.equal(typeof Config.simplify, "function");
+  assert.equal(typeof Config.toJsonSchema, "undefined", "旧的 JSON Schema 投影方法已移除");
 
-  // 合法输入 -> { value }
+  // 每个字段都必须是原生节点，且带默认值与说明（设置页/内省都读这些）。
+  const names = Object.keys(Config.dict);
+  assert.equal(names.length, Object.keys(DEFAULTS).length, "每个配置键都要有 schema 节点");
+  for (const key of names) {
+    const node = Config.dict[key];
+    assert.equal(node[Symbol.for("schemastery")], true, `${key} 必须是原生节点`);
+    assert.equal(typeof node.type, "string", `${key} 要有 type`);
+    assert.notEqual(node.meta.default, undefined, `${key} 缺默认值`);
+    assert.notEqual(node.meta.description, undefined, `${key} 缺说明`);
+  }
+  // 非 volatile：client-modules 的 hasSyncedFields 必须为 false。
+  assert.equal(names.some((key) => Config.dict[key].meta.volatile === true), false);
+
+  // 合法输入 -> { value }，缺省项由 schema 默认值补齐。
   const ok = Config["~standard"].validate({ maxBodyBytes: 4096, audit: false });
   assert.equal(ok.issues, undefined);
   assert.equal(ok.value.maxBodyBytes, 4096);
   assert.equal(ok.value.audit, false);
   assert.equal(ok.value.readTimeoutMs, DEFAULTS.readTimeoutMs, "缺省项被默认值补齐");
 
-  // 非法输入 -> { issues }
-  const bad = Config["~standard"].validate({ maxBodyBytes: 1, audit: "yes", nope: 1 });
-  assert.ok(Array.isArray(bad.issues));
-  assert.ok(bad.issues.length >= 2);
+  // 非法输入 -> { issues }（Schemastery 对必填型错误遇错即停，逐项验证）。
+  for (const [badInput, badKey] of [
+    [{ maxBodyBytes: 1 }, "maxBodyBytes"],
+    [{ maxBodyBytes: 1.5 }, "maxBodyBytes"],
+    [{ audit: "yes" }, "audit"],
+    [{ rateLimitPerMinute: -1 }, "rateLimitPerMinute"],
+  ]) {
+    const bad = Config["~standard"].validate(badInput);
+    assert.ok(Array.isArray(bad.issues), `${badKey} 非法输入必须报 issues`);
+    assert.equal(bad.issues[0].path[0], badKey);
+  }
 });
 
-test("Config：可调用 + .validate + JSON Schema 形状三者一致", () => {
-  assert.equal(typeof Config, "function", "schemastery 的 Schema 是函数，这里同样可调用");
+test("Config：可调用 + .validate + toJSON 往返与字段边界", () => {
+  assert.equal(typeof Config, "function", "schemastery 的 Schema 是函数，可直接调用");
   const value = Config({ rateLimitPerMinute: 5 });
   assert.equal(value.rateLimitPerMinute, 5);
   assert.equal(value.audit, DEFAULTS.audit);
 
-  assert.equal(typeof Config.validate, "function");
-  assert.equal(Config.validate({}).value.audit, DEFAULTS.audit);
-
   const json = Config.toJSON();
-  assert.equal(json.type, "object");
-  assert.equal(json.additionalProperties, false);
-  assert.ok(json.properties.maxBodyBytes);
-  assert.equal(json.properties.maxBodyBytes.type, "integer");
-  assert.equal(json.properties.maxBodyBytes.minimum, 1024);
-  // 每个字段都必须有默认值与说明，界面才能渲染
-  for (const [key, prop] of Object.entries(json.properties)) {
-    assert.notEqual(prop.default, undefined, key);
-    assert.notEqual(prop.description, undefined, key);
+  assert.ok(Number.isInteger(json.uid), "Schemastery toJSON 返回 { uid, refs } 信封");
+  assert.equal(typeof json.refs, "object");
+  // 序列化后可用 `new Schema(json)` 在另一环境还原（dsh-settings 的投影就依赖这条）。
+  const rehydrated = new Schema(JSON.parse(JSON.stringify(json)));
+  assert.equal(rehydrated.type, "object");
+  assert.equal(rehydrated({}).readTimeoutMs, DEFAULTS.readTimeoutMs);
+
+  // 边界：每个带 min/max 的字段都拒绝越界；整数节点拒绝小数。
+  for (const [key, node] of Object.entries(Config.dict)) {
+    const { min, max, default: fallback } = node.meta;
+    if (min !== undefined) {
+      assert.equal(Config["~standard"].validate({ [key]: min - 1 }).issues?.[0]?.path[0], key, `${key} 小于 min`);
+      assert.equal(Config["~standard"].validate({ [key]: min }).issues, undefined, `${key} 取 min 合法`);
+    }
+    if (max !== undefined) {
+      assert.equal(Config["~standard"].validate({ [key]: max + 1 }).issues?.[0]?.path[0], key, `${key} 大于 max`);
+      assert.equal(Config["~standard"].validate({ [key]: max }).issues, undefined, `${key} 取 max 合法`);
+    }
+    if (node.type === "number") {
+      assert.equal(Config["~standard"].validate({ [key]: fallback + 0.5 }).issues?.[0]?.path[0], key, `${key} 只收整数`);
+    }
   }
-  assert.deepEqual(Config.toJsonSchema(), json);
 });
 
 test("Config 抛错路径给出可读信息（可调用形态）", () => {
   assert.throws(() => Config({ audit: "yes" }), /audit/);
-  assert.throws(() => Config({ unknownKey: 1 }), /未知配置项/);
+  assert.throws(() => Config({ maxBodyBytes: 1 }), /maxBodyBytes/);
 });
 
 test("resolveConfig：越界数值退回默认，而不是把端点打成不可用", () => {
@@ -324,11 +364,15 @@ test("resolveConfig：布尔项拒绝非布尔值，退回 schema 默认而不�
 });
 
 test("resolveConfig：非法值也由 ~standard.validate 明确报出 issues（不静默吞掉）", () => {
-  const result = Config["~standard"].validate({ audit: "yes", maxBodyBytes: -1 });
-  assert.ok(Array.isArray(result.issues));
-  assert.equal(result.issues.length, 2);
-  assert.ok(result.issues.some((issue) => issue.path[0] === "audit"));
-  assert.ok(result.issues.some((issue) => issue.path[0] === "maxBodyBytes"));
+  // Schemastery 遇第一个非法字段就抛 ValidationError，所以逐字段验证两条路径。
+  const auditBad = Config["~standard"].validate({ audit: "yes" });
+  assert.ok(Array.isArray(auditBad.issues));
+  assert.equal(auditBad.issues.length, 1);
+  assert.equal(auditBad.issues[0].path[0], "audit");
+
+  const sizeBad = Config["~standard"].validate({ maxBodyBytes: -1 });
+  assert.ok(Array.isArray(sizeBad.issues));
+  assert.equal(sizeBad.issues[0].path[0], "maxBodyBytes");
 });
 
 test("resolveConfig：用户覆盖生效", () => {
@@ -1676,4 +1720,3 @@ test("routes：status 的 detachLive 探针区分「store 可达」与「entry.d
   assert.equal(bareEntry.detachLive, true, "store 仍然可达");
   assert.equal(bareEntry.detachLiveEntry, false, "entry 没有 detach —— 不得谎报能摘");
 });
-

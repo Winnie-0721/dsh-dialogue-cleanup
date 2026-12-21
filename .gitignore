@@ -1,4 +1,4 @@
-# 依赖（本项目零运行时依赖，这个目录只在本地跑测试/装工具时出现）
+# 依赖（package.json 声明了 @deepseek-ai/schemastery；npm install 生成，不进仓库）
 node_modules/
 
 # 编辑器与系统噪声

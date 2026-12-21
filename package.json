@@ -38,6 +38,9 @@
   "engines": {
     "node": ">=20.0.0"
   },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "^3.20.0"
+  },
   "scripts": {
     "test": "node scripts/run-tests.mjs",
     "test:list": "node scripts/run-tests.mjs --list",

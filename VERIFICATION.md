@@ -1,6 +1,12 @@
 # 验收报告 —— dsh-dialogue-cleanup v1.0.0
 
 > 体例行主手册 §8.6。**如实记录已做与未做**：没有做的验证明确写「未做」，不写成「已验证」。
+>
+> **后续状态（2026-12-21，v1.2.0 之后）**：本报告 §4.1「零依赖自实现 `~standard`」的结论已被
+> DSH 0.3 推翻 —— `dsh-client-modules` 会按原生 Schemastery 节点内省 `Config`，自拼对象因缺
+> `dict` 抛 `object schema has no dict` 导致 Host 启动失败。现已改为 `@deepseek-ai/schemastery`
+> 的 `Schema.object(...)` 并声明为运行时依赖，详见 `CHANGELOG.md` 的 Unreleased 节。以下正文是
+> v1.0.0 时的历史记录，保持原样。
 
 | 项 | 值 |
 |---|---|

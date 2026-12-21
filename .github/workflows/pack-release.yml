@@ -43,6 +43,9 @@ jobs:
       - name: 安装 pnpm（CI 上没有 DSH 运行时，release.ps1 会用 PATH 上的 pnpm）
         run: npm install -g pnpm@latest
 
+      - name: 安装运行时依赖（@deepseek-ai/schemastery，门禁里的回归测试需要它）
+        run: npm ci --no-audit --no-fund
+
       - name: 门禁 → 打包 → 创建 Release
         run: pwsh -NoProfile -File scripts/release.ps1 -CiPack
         env:

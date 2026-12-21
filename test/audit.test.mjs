@@ -326,23 +326,26 @@ test("配置：容量键有默认值与边界，非法值退回默认并如实�
   assert.equal(ok.auditRotateKeep, 5);
   assert.equal(resolveConfig({ auditMaxBytes: 0 }).auditMaxBytes, 0, "0 = 不轮转，是合法值");
 
-  // 非法值：退回默认，且**必须**有 issue（不能静默改数值）
-  const issues = Config["~standard"].validate({ auditMaxBytes: -1, auditRotateKeep: 0 }).issues;
-  assert.ok(Array.isArray(issues) && issues.length === 2);
-  assert.ok(issues.some((i) => i.path[0] === "auditMaxBytes"));
-  assert.ok(issues.some((i) => i.path[0] === "auditRotateKeep"));
+  // 非法值：退回默认，且**必须**有 issue（不能静默改数值）。
+  // Schemastery 遇第一个非法字段就报错，因此逐字段验证。
+  const negative = Config["~standard"].validate({ auditMaxBytes: -1 }).issues;
+  assert.ok(Array.isArray(negative) && negative.length === 1);
+  assert.equal(negative[0].path[0], "auditMaxBytes");
+  const zeroKeep = Config["~standard"].validate({ auditRotateKeep: 0 }).issues;
+  assert.ok(Array.isArray(zeroKeep) && zeroKeep.length === 1);
+  assert.equal(zeroKeep[0].path[0], "auditRotateKeep");
 
   const cfg = resolveConfig({ auditMaxBytes: -1, auditRotateKeep: 9999 });
   assert.equal(cfg.auditMaxBytes, DEFAULTS.auditMaxBytes, "越界退回默认");
   assert.equal(cfg.auditRotateKeep, DEFAULTS.auditRotateKeep, "越界退回默认");
   assert.equal(resolveConfig({ auditMaxBytes: "big" }).auditMaxBytes, DEFAULTS.auditMaxBytes, "类型错也退回默认");
 
-  // 两个新键都必须能被界面渲染（有默认值 + 说明）
-  const json = Config.toJsonSchema().properties;
+  // 两个新键都必须能被界面渲染（原生 schema 节点上有默认值 + 说明）
+  const nodes = Config.dict;
   for (const key of ["auditMaxBytes", "auditRotateKeep"]) {
-    assert.notEqual(json[key], undefined, key);
-    assert.notEqual(json[key].default, undefined, key);
-    assert.notEqual(json[key].description, undefined, key);
+    assert.notEqual(nodes[key], undefined, key);
+    assert.notEqual(nodes[key].meta.default, undefined, key);
+    assert.notEqual(nodes[key].meta.description, undefined, key);
   }
 });
 

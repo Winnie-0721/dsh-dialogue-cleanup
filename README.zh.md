@@ -189,6 +189,10 @@ RPC 失败」永远不会被伪装成「本来就没有标题」。客户端据�
 
 所有可调项都在插件 `Config`（`lib/config.js`）里，因此用户的 patch 层能跨升级保留。
 注意：匹配到的 override 会**整体替换 `config`** —— 你在意的字段要全写上。
+`Config` 是原生 `@deepseek-ai/schemastery` 的 `Schema.object`（`package.json` 里的真实依赖）：
+DSH 0.3 的 `dsh-client-modules` 每次激活都会按 Schemastery 节点（`type` / `dict` / `meta`）内省它，
+手写的 schema 仿制品会让 Host 直接崩溃（`client-modules: object schema has no dict`）。
+所有字段都是普通（非 volatile）配置。
 
 | 键 | 默认 | 含义 |
 |---|---|---|
@@ -255,6 +259,9 @@ RPC 失败」永远不会被伪装成「本来就没有标题」。客户端据�
 ## 开发与验收
 
 ```sh
+# 安装唯一的运行时依赖（@deepseek-ai/schemastery，版本由 package-lock.json 钉住）
+npm ci --no-audit --no-fund
+
 # 全套门禁：node --check + 契约/渲染/发布等回归套件
 node scripts/run-tests.mjs
 
@@ -270,7 +277,7 @@ node scripts/render-shot.mjs
 > `Could not find '.../test/**/*.test.mjs'`。`scripts/run-tests.mjs` 由 Node 自己枚举
 > `test/*.test.mjs` 再交给 `node --test`，三个版本、两个平台行为一致（CI 已覆盖）。
 
-当前共 **302 条测试 / 18 个文件**（其中 3 条是平台相关用例，每个平台实际跑 299 条）：
+当前共 **308 条测试 / 19 个文件**（其中 3 条是平台相关用例，每个平台实际跑 305 条）：
 
 | 套件 | 覆盖 |
 |---|---|
@@ -292,6 +299,7 @@ node scripts/render-shot.mjs
 | `transaction-boundary.test.mjs` | 删除与并发的交界：标题读取在途、批量里一条被拒 + 一条非法 id、审计在途/失败、投影缓存三态（正常 / 符号链接 fail-closed / 根路径异常） |
 | `title-async-prototype.test.mjs` | **原型，不是生产路径**：`docs/TITLE-ASYNC-DESIGN.md` 的参考合并状态机，对「可控闸门」的假宿主验证（首屏不阻塞、不卡 pending、旧 token 被拒、已删行不复活、`empty` ≠ `unreadable`） |
 | `classification.test.mjs` | 会话**分类三态**：只出现在摘要链路上的行必须回成 `unknown`，绝不能再算主会话；证据只累加不相减（字段缺失不是反证）；另有一条 handler 级用例钉住 `GET /list?kind=unknown` 穿透 HTTP 白名单 |
+| `host-client-modules-compat.test.mjs` | `Config` 必须是原生 Schemastery 节点：复刻 `dsh-client-modules` 的 `topFields` / `hasSyncedFields` 与 `dsh-settings` 的 `new Schema(toJSON())` 往返，并保留「旧式手写 schema 仍会抛 `object schema has no dict`」的负向对照 |
 
 另有 `test/integration-real.mjs`（**只读**真实 DSH 检查，需要活着的宿主，故不并入
 `*.test.mjs` 套件）与 `test/mutate-tokens-official.mjs`（变异测试，要求 survived=0）。
@@ -324,7 +332,7 @@ node scripts/render-shot.mjs
 | `docs/RELEASING.md` | 版本号规则与发布链路 |
 | `scripts/release.ps1` | 版本递增 + 门禁（+ CI 打包发布） |
 | `scripts/render-shot.mjs` | 重新生成文档截图 |
-| `test/` | 302 条回归测试 |
+| `test/` | 308 条回归测试 |
 | `VERIFICATION.md` | 完整验收报告 |
 
 ## 关于上游

@@ -27,7 +27,7 @@ permissions:
 env:
   # 下限写在这里：新增测试只会让 N 变大，不会误报；调低它等于关掉这道闸门。
   MIN_TESTS: "200"
-  # 今天仓库里有 10 个 test/*.test.mjs。低于这个数说明文件被删了或被忽略规则挡住。
+  # 今天仓库里有 19 个 test/*.test.mjs。低于这个数说明文件被删了或被忽略规则挡住。
   MIN_TEST_FILES: "8"
 
 jobs:
@@ -50,6 +50,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
+
+      - name: 安装运行时依赖（@deepseek-ai/schemastery，package-lock.json 钉版本）
+        run: npm ci --no-audit --no-fund
 
       - name: 记录 node 版本（矩阵假设的可能来源）
         run: node -v
