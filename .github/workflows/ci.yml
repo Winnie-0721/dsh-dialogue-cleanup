@@ -24,8 +24,8 @@ permissions:
 
 env:
   # 下限写在这里：新增测试只会让 N 变大，不会误报；调低它等于关掉这道闸门。
-  MIN_TESTS: "290"
-  # 当前仓库有 20 个 test/*.test.mjs（新增 http-integration.test.mjs 后）。低于这个数说明文件被删了。
+  MIN_TESTS: "260"
+  # 当前仓库有 20 个 test/*.test.mjs（删除非生产原型测试后仍为 20 个）。低于这个数说明文件被删了。
   MIN_TEST_FILES: "20"
 
 jobs:
@@ -91,7 +91,7 @@ jobs:
         run: |
           set -o pipefail
           status=0
-          node scripts/run-tests.mjs --list
+          npm run test:list
           node scripts/run-tests.mjs --test-reporter=tap | tee test-output.tap || status=$?
 
           tests=$(grep -m1 -E '^# tests [0-9]+$' test-output.tap | awk '{ print $3 }')

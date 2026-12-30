@@ -100,7 +100,7 @@ test("事务边界：标题读取在途时删除同一条会话 —— 列表不
     const del = await env.service.deleteSession("s1");
     assert.equal(del.ok, true);
     assert.deepEqual(del.value.deletedIds, ["s1"]);
-    assert.equal(del.value.runtime.deletionProtocol, "workspaceRegistry.deleteSession");
+    assert.equal(del.value.deletionProtocol, "workspaceRegistry.deleteSession");
 
     corpus.splice(corpus.findIndex((r) => r.header.id === "s1"), 1);
     releaseTitles();

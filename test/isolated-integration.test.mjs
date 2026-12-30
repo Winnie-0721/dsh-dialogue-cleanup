@@ -155,7 +155,6 @@ test("§6.2 进程中断：删除中途 SIGKILL → 重启后重跑不误删其�
   try {
     // 目标集合：要删 s-0；必须保住 s-1、s-2
     const childScript = `
-import { removeArtifacts } from ${JSON.stringify(pathToFileURL(join(ROOT_DIR, "lib", "artifacts.js")).href)};
 import { rm, readdir } from "node:fs/promises";
 import { join } from "node:path";
 const root = process.env.DSCC_ROOT;

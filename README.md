@@ -183,6 +183,8 @@ Batch deletion is per-item and never rolls back the whole batch. Fields in the r
 retried only after stopping the session. For `origin-refused` (a subagent whose parent still exists),
 deleting the parent resolves the lineage constraint.
 
+Legacy keys `confirmInUi` and `clearRegistryRecords` were retired (neither affected behavior). Old `cordis.patch.yml` files still containing them are stripped on load with a deprecation warning instead of failing startup; the settings form no longer shows them.
+
 ## HTTP contract
 
 | Method | Path | Purpose |
@@ -229,8 +231,6 @@ with `client-modules: object schema has no dict`. All fields are plain (non-vola
 | `requireIdleSession` | `true` | safety valve refusing running sessions first; turn off to let the official protocol stop/release them |
 | `matchAlternateIdSpelling` | `true` | probe the other `session-` spelling, guarded |
 | `removeProjectionCache` | `true` | also drop the derived projection cache |
-| `clearRegistryRecords` | `true` | legacy compatibility flag (official `deleteSession` clears pin / archive records itself) |
-| `confirmInUi` | `true` | UI confirmation (the Host does not trust it) |
 | `titleCacheTtlMs` | `300000` | title-fold cache TTL; `0` disables |
 | `titleFetchConcurrency` | `8` | shard concurrency when folding titles |
 | `titleLimit` | `100` | read budget per page for uncached/stale titles; already-cached titles are still filled at zero IO (`0` skips disk reads while cached titles still show) |
@@ -266,6 +266,11 @@ pwsh -File scripts/release.ps1 -LocalOnly
 
 # Regenerate the four documentation screenshots from the real component tree
 node scripts/render-shot.mjs
+
+# Manual helper scripts (not in default CI)
+npm run bench:list          # synthetic list benchmark
+npm run bench:real          # benchmark against a running host (DC_BASE)
+npm run verify:official     # isolated official-host acceptance (requires local DSH install)
 ```
 
 > Do not use `node --test "test/**/*.test.mjs"`: **glob expansion needs Node 22+**, while
@@ -274,7 +279,7 @@ node scripts/render-shot.mjs
 > `test/*.test.mjs` itself and hands the list to `node --test`, so all three Node versions
 > and both platforms behave identically (covered by CI).
 
-The suites are currently **296 tests across 21 files** (some platform-specific symlink cases may skip without privileges; counts above the CI floor `MIN_TESTS=290` / `MIN_TEST_FILES=20` are asserted in CI):
+The suites are currently **287 tests across 20 files** (some platform-specific symlink cases may skip without privileges; counts above the CI floor `MIN_TESTS=260` / `MIN_TEST_FILES=20` are asserted in CI):
 
 | Suite | Covers |
 |---|---|
@@ -296,7 +301,6 @@ The suites are currently **296 tests across 21 files** (some platform-specific s
 | `project-identity.test.mjs` | a row's project identity is **one field**: display, filtering and the dropdown are all derived from it (cwd when present, else the workspace path); case/separator variants collapse into one option |
 | `transaction-boundary.test.mjs` | delete × concurrency boundaries: a title read in flight, a batch with one refused and one malformed id, audit in flight / failing, and the three projection-cache states (normal / symlink fail-closed / root path anomaly) |
 | `regression-audit-round2.test.mjs` | **round-2 audit and cache/title guards**: body-read timeout without `unref`, domain-table `deleteMany` covering all `deletedIds` and batch-merged cleanup, `noop` audit receipt, cache-first title budget and `titleLimit: 0` search budget, `runningProbeTtlMs: 0` strict re-probe, in-flight request coalescing, fail-closed owner peer check and non-retryable `cleanup-unavailable` / `origin-refused` |
-| `title-async-prototype.test.mjs` | **a prototype, not a production path**: the reference merge state machine from `docs/archive/TITLE-ASYNC-DESIGN.md`, checked against a gate-controlled fake host (first paint unblocked, no stuck `pending`, late token rejected, deleted row not resurrected, `empty` ≠ `unreadable`) |
 | `classification.test.mjs` | session **classification** is three-state: a row seen only in the summary path must come back as `unknown`, never as `main`; evidence only accumulates (a missing field is not a counter-proof); plus a handler-level case pinning `GET /list?kind=unknown` through the HTTP whitelist |
 | `host-client-modules-compat.test.mjs` | `Config` must be a native Schemastery node: mirrors `dsh-client-modules`' `topFields` / `hasSyncedFields` and `dsh-settings`' `new Schema(toJSON())` round trip, and keeps a negative control proving the old hand-written schema shape still throws `object schema has no dict` |
 
@@ -328,8 +332,8 @@ Two of these exist because the corresponding bug actually shipped and was caught
 | `docs/RELEASING.md` | version rules and the release chain |
 | `scripts/release.ps1` | version bump + gate (+ CI pack/release) |
 | `scripts/render-shot.mjs` | regenerates the documentation screenshots |
-| `test/` | the 296-test regression suite |
-| `VERIFICATION.md` | full verification report |
+| `test/` | the regression suite |
+| `docs/archive/CHANGELOG-historical.md` | older changelog entries (excluded from npm package) |
 
 ## License
 

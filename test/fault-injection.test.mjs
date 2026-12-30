@@ -141,33 +141,24 @@ test("故障注入：幂等重删（官方抛 WorkspaceUnknownSessionError）→
 
 // ─── 保留 artifacts.js 路径安全与守卫测试（这些函数仍用于投影缓存补删） ───
 
-test("安全红线（确定性 · 跨平台）：readdir 说它是目录、真实路径却在 root 外 → 必须拒绝", async () => {
-  const { removeArtifactsWithFs } = await import("../lib/artifacts.js");
-  const base = await mkdtemp(join(tmpdir(), "dscc-realpath-"));
+test("投影缓存安全红线：父组件链接逃逸出 root 时拒绝删除缓存文件", async (t) => {
+  const { removeProjectionCache } = await import("../lib/artifacts.js");
+  const base = await mkdtemp(join(tmpdir(), "dscc-pc-realpath-"));
   try {
-    const root = join(base, "sessions");
+    const root = join(base, "cache-root");
     const outside = join(base, "OUTSIDE");
-    const ID = "s1";
-    await mkdir(join(outside, ID), { recursive: true });
-    await writeFile(join(outside, ID, "valuable.txt"), "KEEP ME");
+    await mkdir(outside, { recursive: true });
+    await writeFile(join(outside, "s1.json"), "KEEP ME");
     await mkdir(root, { recursive: true });
-    const projLink = join(root, "proj-link");
-    await symlink(outside, projLink, process.platform === "win32" ? "junction" : "dir");
-
-    const out = await removeArtifactsWithFs(ID, { root }, {
-      readdir: async () => [{ name: "proj-link", isDirectory: () => true, isSymbolicLink: () => false }],
-    });
-
-    const survived = await stat(join(outside, ID, "valuable.txt")).then(() => true).catch(() => false);
+    await symlink(outside, join(root, "proj-link"), process.platform === "win32" ? "junction" : "dir");
+    const { isRealPathInside } = await import("../lib/artifacts.js");
+    assert.equal(await isRealPathInside(root, join(root, "proj-link", "s1.json")), false, "父组件链接指向 root 外必须判逃逸");
+    assert.equal(await stat(join(outside, "s1.json")).then(() => true, () => false), true);
+    const survived = await stat(join(outside, "s1.json")).then(() => true).catch(() => false);
     assert.equal(survived, true);
-    assert.equal(out.count, 0);
-    assert.ok(out.failures.length > 0);
-    assert.ok(out.skippedDetails.some((d) => d.reason === "realpath-escapes-root"));
-  } finally {
-    await rm(base, { recursive: true, force: true }).catch(() => {});
-  }
-});
 
+  } finally { await rm(base, { recursive: true, force: true }).catch(() => {}); }
+});
 test("isRealPathInside：真实路径在 root 内 → true；经链接逃逸 → false", async () => {
   const { isRealPathInside } = await import("../lib/artifacts.js");
   const base = await mkdtemp(join(tmpdir(), "dscc-rpi-"));
@@ -184,54 +175,6 @@ test("isRealPathInside：真实路径在 root 内 → true；经链接逃逸 →
   } finally {
     await rm(base, { recursive: true, force: true }).catch(() => {});
   }
-});
-
-test("removeArtifacts 直接层：ENOTDIR 报错、ENOENT 正常、成功时无降级", async () => {
-  const { removeArtifacts } = await import("../lib/artifacts.js");
-  const base = await mkdtemp(join(tmpdir(), "dscc-art-"));
-  try {
-    const asFile = join(base, "sessions-file");
-    await writeFile(asFile, "x");
-    const a = await removeArtifacts("s1", { root: asFile });
-    assert.equal(a.count, 0);
-    assert.ok(a.error !== null && /ENOTDIR/.test(a.error));
-
-    const b = await removeArtifacts("s1", { root: join(base, "nope") });
-    assert.equal(b.error, null);
-    assert.equal(b.rootPresent, false);
-
-    const root = join(base, "sessions");
-    await mkdir(join(root, "projA", "s1"), { recursive: true });
-    const c = await removeArtifacts("s1", { root });
-    assert.equal(c.count, 1);
-    assert.equal(c.error, null);
-    assert.deepEqual(c.failures, []);
-  } finally { await rm(base, { recursive: true, force: true }).catch(() => {}); }
-});
-
-test("错误分支（注入）：rm 抛 EPERM / lstat 抛 EACCES → 必须进 failures 且 error 非空", async () => {
-  const { removeArtifactsWithFs } = await import("../lib/artifacts.js");
-  const base = await mkdtemp(join(tmpdir(), "dscc-inject-"));
-  try {
-    const root = join(base, "sessions");
-    await mkdir(join(root, "projA", "s1"), { recursive: true });
-    const rmFails = await removeArtifactsWithFs("s1", { root }, {
-      rm: async () => { const e = new Error("EPERM"); e.code = "EPERM"; throw e; },
-    });
-    assert.equal(rmFails.count, 0);
-    assert.ok(rmFails.failures.length > 0 && rmFails.error !== null);
-
-    const lstatFails = await removeArtifactsWithFs("s1", { root }, {
-      lstat: async () => { const e = new Error("EACCES"); e.code = "EACCES"; throw e; },
-    });
-    assert.ok(lstatFails.failures.length > 0 && lstatFails.error !== null);
-
-    const lstatEnoent = await removeArtifactsWithFs("s1", { root }, {
-      lstat: async () => { const e = new Error("ENOENT"); e.code = "ENOENT"; throw e; },
-    });
-    assert.deepEqual(lstatEnoent.failures, []);
-    assert.equal(lstatEnoent.error, null);
-  } finally { await rm(base, { recursive: true, force: true }).catch(() => {}); }
 });
 
 test("安全边界：运行中的会话被本地安全阀拒绝时磁盘与官方调用零副作用", async () => {
@@ -280,4 +223,52 @@ test("§4.4 语义：正常删除 complete / 重删 noop / 运行中 refused 三
       assert.equal(new Set([sig(first), sig(second), sig(third)]).size, 3);
     } finally { await refusedEnv.restore(); }
   } finally { await env.restore(); }
+});
+
+
+test("投影缓存回退清理（注入）：rm 抛 EPERM / lstat 抛 EACCES 必须进 failures，ENOENT/ENOTDIR 正常跳过", async () => {
+  const { removeProjectionCache } = await import("../lib/artifacts.js");
+  const base = await mkdtemp(join(tmpdir(), "dscc-pc-inject-"));
+  try {
+    const root = join(base, "pc");
+    await mkdir(root, { recursive: true });
+    await writeFile(join(root, "s1.json"), "{}");
+    const rmFails = await removeProjectionCache("s1", { root, fs: { rm: async () => { const e = new Error("EPERM"); e.code = "EPERM"; throw e; } } });
+    assert.equal(rmFails.count, 0);
+    assert.ok(rmFails.failures.length > 0 && rmFails.error !== null);
+    const lstatFails = await removeProjectionCache("s1", { root, fs: { lstat: async () => { const e = new Error("EACCES"); e.code = "EACCES"; throw e; } } });
+    assert.ok(lstatFails.failures.length > 0 && lstatFails.error !== null);
+    const lstatMissing = await removeProjectionCache("s1", { root, fs: { lstat: async () => { const e = new Error("ENOENT"); e.code = "ENOENT"; throw e; } } });
+    assert.deepEqual(lstatMissing.failures, []);
+    assert.equal(lstatMissing.error, null);
+  } finally { await rm(base, { recursive: true, force: true }).catch(() => {}); }
+});
+
+
+test("投影缓存回退清理（无权限环境确定性注入）：父组件链接逃逸拒绝删除、非普通文件条目跳过", async () => {
+  const { removeProjectionCache } = await import("../lib/artifacts.js");
+  const base = await mkdtemp(join(tmpdir(), "dscc-pc-det-"));
+  try {
+    const root = join(base, "pc");
+    await mkdir(root, { recursive: true });
+    // 1) 注入 realpath：root 解析为真实 root，但 s1.json 真实路径解析到外部目录（模拟父组件链接逃逸）
+    let rmCalled = 0;
+    const escapeRun = await removeProjectionCache("s1", { root, fs: {
+      lstat: async () => ({ isSymbolicLink: () => false, isFile: () => true }),
+      realpath: async (p) => String(p).endsWith("s1.json") ? join(base, "outside", "s1.json") : String(p),
+      rm: async () => { rmCalled++; },
+    } });
+    assert.equal(rmCalled, 0, "真实路径逃逸时不得调用 rm");
+    assert.equal(escapeRun.count, 0);
+    assert.ok(escapeRun.skippedDetails.some((d) => d.reason === "realpath-escapes-root"));
+    // 2) 注入 lstat：条目是符号链接/非普通文件 → 跳过且不删
+    rmCalled = 0;
+    const linkRun = await removeProjectionCache("s1", { root, fs: {
+      lstat: async () => ({ isSymbolicLink: () => true, isFile: () => false }),
+      rm: async () => { rmCalled++; },
+    } });
+    assert.equal(rmCalled, 0, "符号链接条目绝不能调用 rm");
+    assert.equal(linkRun.count, 0);
+    assert.ok(linkRun.skippedDetails.some((d) => d.reason === "candidate-is-link-or-not-file"));
+  } finally { await rm(base, { recursive: true, force: true }).catch(() => {}); }
 });

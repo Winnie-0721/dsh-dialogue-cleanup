@@ -15,8 +15,7 @@
  * - 没有 MutationObserver、没有 appendChild 到宿主 DOM、没有读宿主 DOM 定位（R-22/R-25）。
  *   上游 client.js 约 160 行都在解决「菜单归属 + 标题反查 id」，插槽方案下全部消失。
  * - **没有** `require('@deepseek-ai/dsh-client-ui-primitives')`（R-23 明文禁止）。
- *   官方 README 举的 `MenuItemButton` 例子与这条规范冲突；按规范走，自己写这一行按钮，
- *   自绘样式只引用 `--dsw-alias-*` 令牌（R-24），并在组件内以 React 元素渲染样式（R-29）。
+ *   自绘弹窗与面板只引用 `--dsw-alias-*` 令牌（R-24），并在组件内以 React 元素渲染样式（R-29）。
  *   —— 令牌名以现场 `Theme.listTokens` 的全表为准，不用猜的名字。
  * - factory 无副作用（R-26）：下面只有定义与模块级状态，没有任何注册/定时器/请求。
  *
@@ -60,30 +59,18 @@ window.__ModuleLoader__.load({
         "confirm.ok": "永久删除",
         "confirm.cancel": "取消",
         "done.title": "已删除会话",
-        "done.detached": "内存条目已摘除",
-        // 会话本来就不在宿主内存里（已关闭/已释放）—— 这是**正常收尾**，不是降级。
-        // 真实宿主里 `sessions.list()` 就是 live 集合本身，删旧会话时绝大多数落在这里。
-        "done.detachedAbsent": "内存中已无此会话（无需摘除，属正常收尾）",
-        "done.detachedNo": "内存条目未摘除（降级：只删了磁盘）",
-        "done.keptGroup": "已保留它原有的工作区分组：会话仍在宿主内存里，此时摘掉归属会让它变成侧栏的「未分组」幽灵行。",
-        "done.workspaces": "工作区记录：{count}",
+        // 幂等空操作（会话本来就不存在）时的结果说明。
+        "done.detachedAbsent": "该会话已不存在（无需重复删除）",
         "done.deletedCount": "已删除会话（含级联后代）：{count} 个",
         "done.cacheCleaned": "已清理投影缓存条目：{count} 条",
         "panel.resultDeleted": "已删除会话（含级联后代）：{count} 个",
-        "done.cache": "投影缓存：{count}",
         "done.audit": "审计：{path}",
         "done.auditOff": "审计：未开启",
         "done.auditFailed": "审计写入失败：{error}",
         "done.partial": "注意：删除已完成但有降级步骤（详见降级列表），请核对上方信息。",
         "done.reloadHint": "侧栏会话行随官方会话生命周期事件移除；若界面仍显示旧行，刷新页面即可同步。",
-        // 已成功通知官方侧栏移除该行（Host emit 了已声明的 Remote Event
-        // api-session/removed，客户端据此把 id 从列表里抹掉）——
-        // 这才是「删了却还在未分组里」的真修法：持久化数据早就清干净了，
-        // 之前缺的只是让客户端重新拉一次列表。
-        "done.announced": "已通知侧边栏移除该会话",
-        // 通知没发成功（配置关掉 / 运行时没有该事件声明）：删除本身已成功，
-        // 但侧栏要等它自己刷新才会消失，所以如实提示，不假装已经同步。
-        "done.announceOff": "未能通知侧边栏（删除已成功）：侧边栏可能要刷新页面后才消失。",
+
+
         "done.close": "关闭",
         "panel.title": "对话清理",
         "panel.subtitle": "批量筛选并删除会话；删除不可恢复。",
@@ -104,17 +91,11 @@ window.__ModuleLoader__.load({
         "panel.empty": "没有匹配的会话",
         "panel.emptyBody": "换个关键词，或清空筛选后重试。",
         "panel.summary": "共 {total} 个会话 · 第 {page}/{pages} 页",
-        "panel.summaryFiltered": "筛选出 {shown} 个（共 {total} 个）",
         "panel.cost": "{ms} ms · 标题 命中 {cached} / 新取 {fetched}",
         "panel.costTruncated": " · 另有 {n} 行标题未读（搜索与显示可能不完整）",
         "panel.costSkipped": "{ms} ms · 已跳过标题读取",
         "panel.prev": "上一页",
         "panel.next": "下一页",
-        "panel.colTitle": "会话",
-        "panel.colProject": "项目",
-        "panel.colUpdated": "最后活动",
-        "panel.colState": "状态",
-        "panel.colActions": "操作",
         "panel.selectPage": "全选本页可删除项",
         "panel.selected": "已选 {count} 个",
         "panel.hiddenSelection": "（另有 {count} 个已选但不在当前页，已忽略）",
@@ -123,8 +104,6 @@ window.__ModuleLoader__.load({
         "panel.deleteOne": "删除",
         "panel.running": "运行中",
         "panel.idle": "空闲",
-        "panel.persisted": "仅磁盘",
-        "panel.live": "活动",
         "panel.blocked": "不可删除",
         "panel.archived": "归档",
         "panel.archivedHint": "归档会话仍保存在磁盘上；删除才是真正的销毁。",
@@ -163,12 +142,11 @@ window.__ModuleLoader__.load({
         "panel.titleEmptyHint": "这条会话有内容，但宿主的日志里确实没有标题记录（例如只跑了一轮子代理任务）。重试不会改变结果。",
         "panel.titleUnread": "（未取到标题）",
         "panel.titleUnreadHint": "这是有内容的会话，只是本次没有取到标题（超出单次标题预算或读取失败）。刷新或翻页可重试。",
-        "panel.busy": "处理中 {done}/{total}…",
         "panel.resultTitle": "批量删除结果",
         "panel.resultOk": "成功 {ok} 个",
         "panel.resultFail": "失败 {fail} 个",
-        "panel.resultPartial": "降级（只删了磁盘）{count} 个",
-        "panel.resultFiles": "共删除磁盘目录 {count} 个",
+        "panel.resultPartial": "{count} 个会话已删除，但缓存或审计收尾未完成",
+        "panel.failuresTruncated": "失败较多，仅显示前 8 条失败原因：",
         "panel.resultClose": "关闭",
         "panel.selectAllHint": "运行中的会话不可删除，不会被选中。",
         "error.title": "删除未完成",
@@ -197,32 +175,18 @@ window.__ModuleLoader__.load({
         "confirm.ok": "Delete permanently",
         "confirm.cancel": "Cancel",
         "done.title": "Session deleted",
-        "done.detached": "Live store entry detached",
-        // The session was not in the host's live store at all (already closed/released) —
-        // that is a normal finish, not a degradation. On the real host `sessions.list()`
-        // *is* the live set, so deleting an old session lands here almost every time.
-        "done.detachedAbsent": "No live entry to detach (normal finish)",
-        "done.detachedNo": "Live store entry NOT detached (degraded: disk only)",
-        "done.keptGroup": "Its workspace group membership was kept: the session is still in the host's live store, and detaching it now would leave a \"Ungrouped\" ghost row in the sidebar.",
-        "done.workspaces": "Workspace records: {count}",
+        // Result note for an idempotent no-op (session already absent).
+        "done.detachedAbsent": "This session no longer exists (nothing to delete)",
         "done.deletedCount": "Deleted sessions (incl. descendants): {count}",
         "done.cacheCleaned": "Projection cache entries removed: {count}",
         "panel.resultDeleted": "Deleted sessions (incl. descendants): {count}",
-        "done.cache": "Projection cache files: {count}",
         "done.audit": "Audit: {path}",
         "done.auditOff": "Audit: disabled",
         "done.auditFailed": "Audit write failed: {error}",
         "done.partial": "Note: deleted, but some cleanup steps were degraded (see details above).",
         "done.reloadHint": "Sidebar rows disappear with the official session lifecycle events; reload the page if a stale row lingers.",
-        // The Host emitted the declared Remote Event `api-session/removed`, so the
-        // sidebar drops the row itself. This is the real fix for "deleted but still
-        // shows under Ungrouped": the on-disk data was already gone — the only
-        // missing piece was telling the client to re-pull its list.
-        "done.announced": "The sidebar was told to drop this session",
-        // Notification did not go out (disabled in config, or the runtime has no such
-        // event declaration). The delete itself succeeded; the sidebar may keep the
-        // stale row until it refreshes on its own. Say so instead of faking sync.
-        "done.announceOff": "Could not notify the sidebar (delete succeeded): the row may linger until you reload the page.",
+
+
         "done.close": "Close",
         "panel.title": "Dialogue Cleanup",
         "panel.subtitle": "Filter and delete sessions in bulk. Deletion cannot be undone.",
@@ -246,14 +210,8 @@ window.__ModuleLoader__.load({
         "panel.cost": "{ms} ms · titles cached {cached} / fetched {fetched}",
         "panel.costTruncated": " · {n} rows without titles (search and display may be incomplete)",
         "panel.costSkipped": "{ms} ms · title reading skipped",
-        "panel.summaryFiltered": "{shown} shown of {total} sessions",
         "panel.prev": "Previous",
         "panel.next": "Next",
-        "panel.colTitle": "Session",
-        "panel.colProject": "Project",
-        "panel.colUpdated": "Last activity",
-        "panel.colState": "State",
-        "panel.colActions": "Actions",
         "panel.selectPage": "Select every deletable row on this page",
         "panel.selected": "{count} selected",
         "panel.hiddenSelection": "({count} more selected off-page — ignored)",
@@ -262,8 +220,6 @@ window.__ModuleLoader__.load({
         "panel.deleteOne": "Delete",
         "panel.running": "Running",
         "panel.idle": "Idle",
-        "panel.persisted": "Disk only",
-        "panel.live": "Live",
         "panel.blocked": "Not deletable",
         "panel.archived": "Archive",
         "panel.archivedHint": "Archived sessions are still on disk; deleting is what actually destroys them.",
@@ -297,12 +253,11 @@ window.__ModuleLoader__.load({
         "panel.titleEmptyHint": "This session has content, but the host log really contains no title record (for example a one-turn subagent job). Retrying will not change that.",
         "panel.titleUnread": "(title unavailable)",
         "panel.titleUnreadHint": "This session has content; its title was not fetched this time (over the per-request title budget or the read failed). Refresh or page again to retry.",
-        "panel.busy": "Working {done}/{total}…",
         "panel.resultTitle": "Bulk delete result",
         "panel.resultOk": "{ok} succeeded",
         "panel.resultFail": "{fail} failed",
-        "panel.resultPartial": "{count} degraded (disk only)",
-        "panel.resultFiles": "{count} on-disk directories removed",
+        "panel.resultPartial": "{count} deleted, but cache or audit cleanup was incomplete",
+        "panel.failuresTruncated": "Only the first 8 failure reasons are shown:",
         "panel.resultClose": "Close",
         "panel.selectAllHint": "Running sessions cannot be deleted and are never selected.",
         "error.title": "Delete did not complete",
@@ -1538,7 +1493,7 @@ window.__ModuleLoader__.load({
               cacheFiles: value.cacheFiles ?? 0,
               failures: (value.outcomes ?? [])
                 .filter((o) => o.ok !== true)
-                .map((o) => o.error ?? { code: "internal" }),
+                .map((o) => ({ ...(o.error ?? { code: "internal" }), sessionId: o.sessionId })),
             },
           });
         } else {
@@ -1610,11 +1565,12 @@ window.__ModuleLoader__.load({
               h("li", { key: "deleted" }, t("panel.resultDeleted", { count: v.deletedCount ?? v.ok })),
               (v.cacheFiles ?? 0) > 0 ? h("li", { key: "cache" }, t("done.cacheCleaned", { count: v.cacheFiles })) : null,
             ),
+            (v.failures ?? []).length > 8 ? h("p", { key: "f-more", className: "dscc-panel-fail" }, t("panel.failuresTruncated")) : null,
             ...(v.failures ?? []).slice(0, 8).map((failure, index) =>
               h(
                 "p",
                 { key: `f${index}`, className: "dscc-panel-fail" },
-                `${failure.code ?? "internal"}：${failure.message ?? ""}`,
+                `${failure.sessionId ? failure.sessionId + " · " : ""}${failure.code ?? "internal"}：${failure.message ?? ""}`,
               ),
             ),
           ],
@@ -1627,12 +1583,7 @@ window.__ModuleLoader__.load({
       } else if (state.result !== null) {
         const v = state.result;
         const rows = [];
-        // 内存条目三态：detached（摘掉了）/ absent（本就不在内存里，正常收尾）/ failed（真降级了）。
-        //
-        // 【修正 · 原来只有两态】真实宿主里 `sessions.list()` 就是 live 集合本身，
-        // 删一个已关闭的会话时它「本来就不在内存里」，旧逻辑会把这句正常收尾
-        // 显示成「内存条目未摘除（降级：只删了磁盘）」—— 用户每次删旧会话都看到
-        // 一句吓人的降级提示，反而盖住真正该关注的情况。
+        // 幂等空操作展示「会话已不存在」；正常删除展示真实已删数量（含级联后代）。
         if (v.nothingDeleted === true) {
           rows.push(h("li", { key: "noop" }, t("done.detachedAbsent")));
         } else {

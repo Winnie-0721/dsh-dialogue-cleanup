@@ -45,7 +45,7 @@ function fatEntry(overrides = {}) {
     sessionId: "s1",
     result: {
       ok: true,
-      files: 3,
+      deletedCount: 3,
       cacheFiles: 1,
       removedPaths: Array.from({ length: 200 }, (_, i) => `E:/very/long/path/for/audit/${i}/session.v4.jsonl.zstd`),
       cachePaths: Array.from({ length: 50 }, (_, i) => `E:/cache/path/${i}.json`),
@@ -67,7 +67,7 @@ test("正常写入：一行 JSON、可解析、含时间与结果状态", async 
     assert.equal(audit.mode, "append");
     assert.equal(audit.path, defaultAuditPath());
 
-    const r = await audit.record({ action: "delete", sessionId: "s1", result: { ok: true, files: 2, tookMs: 7 } });
+    const r = await audit.record({ action: "delete", sessionId: "s1", result: { ok: true, deletedCount: 2, tookMs: 7 } });
     assert.equal(r.ok, true, "正常路径必须成功");
     assert.equal(r.error, undefined, "正常路径不得带 error");
     assert.equal(r.rotateError, undefined, "【反向断言】正常路径不得误报轮转降级");
@@ -81,7 +81,7 @@ test("正常写入：一行 JSON、可解析、含时间与结果状态", async 
     assert.equal(lines[0].action, "delete");
     assert.equal(lines[0].sessionId, "s1");
     assert.equal(lines[0].result.ok, true);
-    assert.equal(lines[0].result.files, 2);
+    assert.equal(lines[0].result.deletedCount, 2);
     assert.equal(lines[0].result.tookMs, 7);
   });
 });
@@ -100,7 +100,7 @@ test("字段最小化：整份 runtime / 标题 / 全量路径数组都不落盘
     assert.equal(body.result.cachePaths, undefined, "不得写全量 cachePaths");
     assert.equal(body.result.runtime, undefined, "不得写整份 runtime 快照");
     assert.equal(body.result.title, undefined, "不得写会话标题");
-    assert.equal(typeof body.result.files, "number", "只留计数，用于事后对账");
+    assert.equal(typeof body.result.deletedCount, "number", "只留计数，用于事后对账");
     assert.equal(body.result.cacheFiles, 1);
     // 降级清单只留「哪一步 + 一句原因」，failures 明细丢弃
     assert.deepEqual(body.result.degradations, [{ step: "announce", reason: "emit-threw" }]);
@@ -130,7 +130,7 @@ test("连续多条：追加而不是覆盖", async () => {
   await withHome(async () => {
     const audit = createAudit(resolveConfig({ audit: true, auditMaxBytes: 0 }), { warn() {} });
     for (let i = 0; i < 5; i += 1) {
-      const r = await audit.record({ action: "delete", sessionId: `s${i}`, result: { ok: true, files: i } });
+      const r = await audit.record({ action: "delete", sessionId: `s${i}`, result: { ok: true, deletedCount: i } });
       assert.equal(r.ok, true);
     }
     const lines = await readLines(audit.path);

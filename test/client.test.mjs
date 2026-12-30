@@ -7,7 +7,7 @@
  *   2. apply(ctx) 注册了**预期的那几个 slot**，且每个都经 ctx.effect 包裹（R-11）；
  *   3. cleanup 能撤销全部注册。
  *
- * 组件内部的渲染逻辑不在本文件的覆盖范围内（那需要真实浏览器，见 VERIFICATION.md）。
+ * 组件内部的渲染逻辑不在本文件的覆盖范围内（那需要真实浏览器，见 README 测试节与 docs/archive/ 验收归档）。
  */
 
 import { test } from "node:test";

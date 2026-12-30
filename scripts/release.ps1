@@ -561,7 +561,7 @@ if ($CiPack) {
     if ($m.Success) { $notes = $m.Groups[1].Value.Trim() }
   }
   if (-not $notes) { $notes = "首个正式版本 $version。" }
-  $notes = $notes + "`n`n---`n`n- versionName ``$version`` / versionCode ``$versionCode`` / build ``+$commits.$sha```n- 安装：``dsh plugin --profile web add <本页附件 $($manifest.name)-$version.tgz>``（发布到 npm 后可直接 ``add $($manifest.name)``）`n- 回退 / 旧版：从本页附件下载对应版本的 tgz`n- 变更细节见仓库 CHANGELOG.md 与 VERIFICATION.md"
+  $notes = $notes + "`n`n---`n`n- versionName ``$version`` / versionCode ``$versionCode`` / build ``+$commits.$sha```n- 安装：``dsh plugin --profile web add <本页附件 $($manifest.name)-$version.tgz>``（发布到 npm 后可直接 ``add $($manifest.name)``）`n- 回退 / 旧版：从本页附件下载对应版本的 tgz`n- 变更细节见仓库 CHANGELOG.md 与 GitHub Releases"
   # Release notes 用文件传递：Windows 下把多行字符串直接当命令行参数会被截断/转义。
   $notesPath = Join-Path $distDir "release-notes-v$version.md"
   [System.IO.File]::WriteAllText($notesPath, $notes, [System.Text.UTF8Encoding]::new($false))

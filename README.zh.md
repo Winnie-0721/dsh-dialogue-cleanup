@@ -166,6 +166,8 @@ dsh plugin --profile web add dsh-dialogue-cleanup
 `origin-refused` 需要**先删除其父会话**（或连同父会话一起删）才解除子代理谱系限制；
 `noop` 的条目**不需要**重试（它本来就不存在）。
 
+已废弃配置键 `confirmInUi` 与 `clearRegistryRecords` 不再生效（此前也不影响真实行为）。老用户的 `cordis.patch.yml` 若仍残留这两个键，插件加载时会剥离并打印一次废弃提示，**不会**因「未知配置项」拒绝启动；设置表单也不再显示这两个开关。
+
 ## HTTP 契约
 
 | 方法 | 路径 | 用途 |
@@ -209,8 +211,6 @@ DSH 0.3 的 `dsh-client-modules` 每次激活都会按 Schemastery 节点（`typ
 | `requireIdleSession` | `true` | 保守安全阀：开启时先拒绝运行中的会话；关闭后由官方删除协议负责停止与释放 |
 | `matchAlternateIdSpelling` | `true` | 带守卫地探测另一种 `session-` 拼写 |
 | `removeProjectionCache` | `true` | 同时删掉派生的投影缓存 |
-| `clearRegistryRecords` | `true` | 遗留兼容配置键（官方 `deleteSession` 内建清理 pin / archive 记录） |
-| `confirmInUi` | `true` | UI 确认（宿主不信任它） |
 | `titleCacheTtlMs` | `300000` | 标题折叠缓存 TTL；`0` 关闭 |
 | `titleFetchConcurrency` | `8` | 折叠标题时的分片并发 |
 | `titleLimit` | `100` | 每页为未命中/过期行读盘取标题的预算；已缓存标题仍零 IO 填入（`0` 只停新读取，缓存标题照常显示） |
@@ -266,6 +266,11 @@ pwsh -File scripts/release.ps1 -LocalOnly
 
 # 用真实组件树重新生成四张文档截图
 node scripts/render-shot.mjs
+
+# 手动辅助脚本（不进入默认 CI）
+npm run bench:list          # 合成数据列表性能基准
+npm run bench:real          # 连真实运行中的 DSH（DC_BASE）跑基准
+npm run verify:official     # 官方协议隔离验收（需本机安装对应版本 DSH）
 ```
 
 > 不要写成 `node --test "test/**/*.test.mjs"`：**glob 展开是 Node 22+ 才有的**，
@@ -273,7 +278,7 @@ node scripts/render-shot.mjs
 > `Could not find '.../test/**/*.test.mjs'`。`scripts/run-tests.mjs` 由 Node 自己枚举
 > `test/*.test.mjs` 再交给 `node --test`，三个版本、两个平台行为一致（CI 已覆盖）。
 
-当前共 **296 条测试 / 21 个文件**（无文件符号链接权限的环境下个别平台相关用例允许 `t.skip`；CI 以 `MIN_TESTS=290` / `MIN_TEST_FILES=20` 为下限守门）：
+当前共 **287 条测试 / 20 个文件**（无文件符号链接权限的环境下个别平台相关用例允许 `t.skip`；CI 以 `MIN_TESTS=260` / `MIN_TEST_FILES=20` 为下限守门）：
 
 | 套件 | 覆盖 |
 |---|---|
@@ -295,12 +300,11 @@ node scripts/render-shot.mjs
 | `project-identity.test.mjs` | 一行的项目身份是**同一个字段**：显示、筛选、下拉选项全部由它派生（有 cwd 用 cwd，否则退回 workspace 路径）；大小写/分隔符变体合并成一个选项 |
 | `transaction-boundary.test.mjs` | 删除与并发的交界：标题读取在途、批量里一条被拒 + 一条非法 id、审计在途/失败、投影缓存三态（正常 / 符号链接 fail-closed / 根路径异常） |
 | `regression-audit-round2.test.mjs` | **第二轮审计与缓存/标题护栏**：无 `unref` 句柄下读体超时仍触发、域表 `deleteMany` 覆盖全部 `deletedIds` 并在批量后合并一次清理、`noop` 挂回审计回执、缓存先行标题预算与 `titleLimit: 0` 独立搜索预算、`runningProbeTtlMs: 0` 严格重探、在途请求 Promise 合并（不驻留陈旧列表快照）、owner Peer fail-closed 校验与不可重试错误排除 |
-| `title-async-prototype.test.mjs` | **原型，不是生产路径**：`docs/archive/TITLE-ASYNC-DESIGN.md` 的参考合并状态机，对「可控闸门」的假宿主验证（首屏不阻塞、不卡 pending、旧 token 被拒、已删行不复活、`empty` ≠ `unreadable`） |
 | `classification.test.mjs` | 会话**分类三态**：只出现在摘要链路上的行必须回成 `unknown`，绝不能再算主会话；证据只累加不相减（字段缺失不是反证）；另有一条 handler 级用例钉住 `GET /list?kind=unknown` 穿透 HTTP 白名单 |
 | `host-client-modules-compat.test.mjs` | `Config` 必须是原生 Schemastery 节点：复刻 `dsh-client-modules` 的 `topFields` / `hasSyncedFields` 与 `dsh-settings` 的 `new Schema(toJSON())` 往返，并保留「旧式手写 schema 仍会抛 `object schema has no dict`」的负向对照 |
 
-另有 `test/integration-real.mjs`（**只读**真实 DSH 检查，需要活着的宿主，故不并入
-`*.test.mjs` 套件）与 `test/mutate-tokens-official.mjs`（变异测试，要求 survived=0）。
+另有 `test/integration-real.mjs`（手动连接真实宿主跑的集成脚本，非 `.test.mjs` 后缀故不并入
+`*.test.mjs` 自动套件）与 `test/mutate-tokens-official.mjs`（CI 执行的变异测试，要求 survived=0）。
 
 其中两条是**因为对应的 bug 真的发出去过、之后才被发现**才补上的：
 
@@ -330,8 +334,8 @@ node scripts/render-shot.mjs
 | `docs/RELEASING.md` | 版本号规则与发布链路 |
 | `scripts/release.ps1` | 版本递增 + 门禁（+ CI 打包发布） |
 | `scripts/render-shot.mjs` | 重新生成文档截图 |
-| `test/` | 296 条回归测试 |
-| `VERIFICATION.md` | 完整验收报告 |
+| `test/` | 回归测试 |
+| `docs/archive/CHANGELOG-historical.md` | 更早版本的变更记录归档（不进 npm 发布包） |
 
 ## 关于上游
 

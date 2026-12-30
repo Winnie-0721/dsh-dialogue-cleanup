@@ -361,3 +361,26 @@ test("变异守护 N9：默认 TTL 下删除会话也不吃旧运行态缓存快
   assert.equal(r.ok, false, "TTL 内刚变成 running 的会话必须被新鲜探测拦住");
   assert.equal(officialDeleted, false);
 });
+
+test("废弃配置剥离：confirmInUi / clearRegistryRecords 不再出现在表单且在 patch 残留时不报错（其它未知键仍拒绝）", async () => {
+  const { Config } = await import("../lib/config.js");
+  assert.equal("confirmInUi" in (Config.dict ?? {}), false, "表单 dict 不应再暴露 confirmInUi");
+  assert.equal("clearRegistryRecords" in (Config.dict ?? {}), false, "表单 dict 不应再暴露 clearRegistryRecords");
+  const resolved = resolveConfig({ confirmInUi: false, clearRegistryRecords: true, rateLimitPerMinute: 12 });
+  assert.equal(resolved.rateLimitPerMinute, 12);
+  assert.equal("confirmInUi" in resolved, false);
+  assert.equal("clearRegistryRecords" in resolved, false);
+  const v = Config["~standard"].validate({ confirmInUi: true, clearRegistryRecords: false, rateLimitPerMinute: 20 });
+  assert.equal(v.issues, undefined);
+  assert.equal(v.value.rateLimitPerMinute, 20);
+  assert.throws(() => resolveConfig({ totallyUnknownKey: 1 }), /未知配置项/);
+});
+
+test("结果文案回归：批量降级不再误导为「只删了磁盘」，noop 文案与失败 sessionId 展示准确", async () => {
+  const { readFileSync: rf } = await import("node:fs");
+  const src = rf(new URL("../client.js", import.meta.url), "utf8");
+  assert.ok(src.includes('"done.detachedAbsent": "该会话已不存在（无需重复删除）"'));
+  assert.ok(!src.includes("只删了磁盘"), "不得再向用户声称降级是只删了磁盘");
+  assert.ok(src.includes("failure.sessionId ? failure.sessionId"), "批量失败明细必须展示对应 sessionId");
+  assert.ok(src.includes("panel.failuresTruncated"), "失败超过 8 条时必须提示只显示前 8 条");
+});

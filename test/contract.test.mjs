@@ -616,7 +616,7 @@ test("端到端：空闲且无 agent 的会话走官方 deleteSession 事务（�
   assert.equal(result.ok, true);
   assert.deepEqual(called, ["s1"]);
   assert.deepEqual(result.value.deletedIds, ["s1", "sub-1"], "返回值必须包含官方确认删除的后代集合");
-  assert.equal(result.value.runtime.deletionProtocol, "workspaceRegistry.deleteSession");
+  assert.equal(result.value.deletionProtocol, "workspaceRegistry.deleteSession");
   assert.equal(result.value.audit.ok, true);
   assert.equal(recorded.length, 1, "成功也必须审计");
   assert.equal(recorded[0].result.ok, true);
