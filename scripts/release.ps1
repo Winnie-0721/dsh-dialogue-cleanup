@@ -596,10 +596,30 @@ if (-not $LocalOnly -and $version -ne $current) {
   # package-lock.json 的根版本必须跟着同步，否则本地 npm install 会产出无关 diff。
   $lockPath = Join-Path $root 'package-lock.json'
   if (Test-Path -LiteralPath $lockPath) {
+    # 只改「根包」的两处 version：顶层 version 与 packages."" 下的 version。
+    # 严禁全局正则替换 version：那会把 node_modules 下每个依赖包的版本号也改掉。
+    # 也不用 ConvertFrom-Json（PS7 默认拒绝 packages 下的空键名 ""）。
     $lockRaw = Get-Content $lockPath -Raw -Encoding UTF8
-    $lockUpdated = $lockRaw -replace '"version"\s*:\s*"[^"]+"', ('"version": "' + $version + '"')
+    $packagesIdx = $lockRaw.IndexOf('"packages"')
+    if ($packagesIdx -lt 0) { throw 'package-lock.json 缺少 packages 字段，无法安全同步根包版本' }
+    $head = $lockRaw.Substring(0, $packagesIdx)
+    $tail = $lockRaw.Substring($packagesIdx)
+    $head = [regex]::Replace($head, '"version"\s*:\s*"[^"]+"', ('"version": "' + $version + '"'), 1)
+    $rootPkgPattern = '(""\s*:\s*\{\s*"name"\s*:\s*"[^"]*"\s*,\s*"version"\s*:\s*")[^"]+(")'
+    $matchesRoot = [regex]::Matches($tail, $rootPkgPattern)
+    if ($matchesRoot.Count -ne 1) { throw "package-lock.json 中 packages 根块匹配数异常（$($matchesRoot.Count)），拒绝写入" }
+    $tail = [regex]::Replace($tail, $rootPkgPattern, ('${1}' + $version + '${2}'), 1)
+    $lockUpdated = $head + $tail
+    $tmpCheck = Join-Path ([System.IO.Path]::GetTempPath()) ('dscc-lock-check-' + [System.Guid]::NewGuid().ToString('N') + '.json')
+    try {
+      [System.IO.File]::WriteAllText($tmpCheck, $lockUpdated, [System.Text.UTF8Encoding]::new($false))
+      & $node -e 'const fs=require("fs");const cur=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));const before=JSON.parse(fs.readFileSync(process.argv[2],"utf8"));if(cur.version!==process.argv[3]||cur.packages[""].version!==process.argv[3])process.exit(1);for(const k of Object.keys(before.packages)){if(k!==""&&cur.packages[k].version!==before.packages[k].version)process.exit(2);}' $tmpCheck $lockPath $version
+      if ($LASTEXITCODE -ne 0) { throw "package-lock.json 根包版本同步自检失败（exit $LASTEXITCODE），拒绝写入" }
+    } finally {
+      Remove-Item -LiteralPath $tmpCheck -Force -ErrorAction SilentlyContinue
+    }
     [System.IO.File]::WriteAllText($lockPath, $lockUpdated, [System.Text.UTF8Encoding]::new($false))
-    Ok "package-lock.json version → $version"
+    Ok "package-lock.json version → $version（仅根包，依赖包版本未动）"
   }
 }
 if ($LocalOnly) {

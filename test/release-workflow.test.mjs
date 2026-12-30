@@ -25,7 +25,9 @@
  * 用法：node test/release-workflow.test.mjs
  */
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync, writeFileSync, readdirSync, mkdtempSync, cpSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
@@ -240,4 +242,52 @@ test('发布工作流：publish job 必须先通过同文件 gate 门禁（测�
   assert.match(publish, /npm run check/, 'gate 必须跑语法检查')
   assert.match(publish, /npm test/, 'gate 必须跑全量测试')
   assert.match(publish, /expectedTag/, 'gate 必须校验 tag 与 package.json version 一致')
+})
+
+test('release.ps1：同步 package-lock.json 版本只改根包两处，绝不篡改依赖包版本（v1.3.0 事故回归）', () => {
+  // 2026-12-30 v1.3.0 实测事故：release.ps1 用全局正则替换 "version": "..."，把
+  // node_modules/@deepseek-ai/schemastery 的版本改成 1.3.0（真实为 3.20.1），
+  // 导致 CI 所有 job 在 npm ci 阶段 EUSAGE 失败，Release 与 npm 均未发出。
+  const src = readFileSync(join(root, 'scripts', 'release.ps1'), 'utf8')
+  const lockIdx = src.indexOf('$lockPath = Join-Path $root')
+  assert.ok(lockIdx > 0, 'release.ps1 必须同步 package-lock.json')
+  const lockSection = src.slice(lockIdx, lockIdx + 3000)
+  assert.equal(
+    /\$lockRaw\s*-replace/.test(lockSection),
+    false,
+    '禁止对 lockfile 全文做 -replace（会改掉所有依赖包的版本号）',
+  )
+  assert.match(lockSection, /cur\.packages\[k\]\.version/, '必须用 node 在写前自检依赖包版本未变')
+
+  const tmp = mkdtempSync(join(tmpdir(), 'dscc-lock-sync-'))
+  try {
+    cpSync(join(root, 'package.json'), join(tmp, 'package.json'))
+    cpSync(join(root, 'package-lock.json'), join(tmp, 'package-lock.json'))
+    const beforeLock = JSON.parse(readFileSync(join(tmp, 'package-lock.json'), 'utf8'))
+    const startIdx = src.indexOf('$lockPath = Join-Path $root')
+    const endIdx = src.lastIndexOf('}', src.indexOf('if ($LocalOnly)', startIdx))
+    assert.ok(startIdx > 0 && endIdx > startIdx, '应能截取 lockfile 同步代码段')
+    const body = src.slice(startIdx, endIdx)
+      .split('\n')
+      .filter((l) => !/^\s*Ok\s+/.test(l))
+      .join('\n')
+    const psFile = join(tmp, 'sync.ps1')
+    writeFileSync(psFile, '\uFEFF$root = "' + tmp.replace(/\\/g, '/') + '"\n$node = "' + process.execPath.replace(/\\/g, '/') + '"\n$version = "9.9.9"\n' + body, 'utf8')
+    const run = spawnSync('pwsh', ['-NoProfile', '-File', psFile], { encoding: 'utf8', timeout: 20000 })
+    assert.equal(run.status, 0, 'lockfile 同步脚本段执行失败: ' + (run.stderr || run.stdout))
+    const afterLock = JSON.parse(readFileSync(join(tmp, 'package-lock.json'), 'utf8'))
+    assert.equal(afterLock.version, '9.9.9', '顶层根包 version 应更新')
+    assert.equal(afterLock.packages[''].version, '9.9.9', 'packages 根块 version 应更新')
+    for (const key of Object.keys(beforeLock.packages)) {
+      if (key === '') continue
+      assert.equal(afterLock.packages[key].version, beforeLock.packages[key].version, '依赖包 ' + key + ' 的版本号绝不能被改动')
+    }
+    const pkg = JSON.parse(readFileSync(join(tmp, 'package.json'), 'utf8'))
+    pkg.version = '9.9.9'
+    writeFileSync(join(tmp, 'package.json'), JSON.stringify(pkg, null, 2), 'utf8')
+    const ci = spawnSync('npm', ['ci', '--dry-run', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: tmp, encoding: 'utf8', timeout: 30000, shell: process.platform === 'win32' })
+    assert.equal(ci.status, 0, 'npm ci --dry-run 必须通过（lock 与 package.json 同步）: ' + (ci.stderr || ci.stdout))
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
 })
