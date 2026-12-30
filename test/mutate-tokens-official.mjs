@@ -97,11 +97,11 @@ const MUTANTS = [
   // 这一组针对本轮真实修复；每条都必须让至少一条测试变红。
   ["H1 搜索退回旧行为（不匹配 title）", ["          String(row.title ?? \"\").toLowerCase().includes(query) ||\n", ""], "service"],
   ["H2 关键词过滤不做标题补齐（回到 title 恒 null）", ["      await ensureTitles(items, titleSearchLimit);\n", ""], "service"],
-  ["H3 预算外行数不报（假装全搜过）", ["      titleStat.truncated = overBudget.size;", "      titleStat.truncated = 0;"], "service"],
+  ["H3 预算外行数不报（假装全搜过）", ['      const stale = wanted;', '      overBudget.clear(); titleStat.truncated = 0;\n      const stale = wanted;'], "service"],
   ["H4 界面丢掉「结果可能不完整」提示", ["                ((titleStat.truncated ?? 0) > 0\n                  ? t(\"panel.costTruncated\", { n: titleStat.truncated })\n                  : \"\")", "                (\"\")"]],
-  ["H5 计数不去重（两趟重复累加）", ["        const firstSeen = !counted.has(row.sessionId);\n        if (firstSeen) {\n          counted.add(row.sessionId);\n          titleStat.requested += 1;\n        }", "        const firstSeen = true;\n        if (firstSeen) {\n          titleStat.requested += 1;\n        }"], "service"],
+  ["H5 计数不去重（重复累加 cached 计数）", ['if (ttl > 0 && now - hit.at < ttl) { if (!counted.has(id)) { counted.add(id); titleStat.requested += 1; titleStat.cached += 1; } continue; }', 'if (ttl > 0 && now - hit.at < ttl) { counted.add(id); titleStat.requested += 1; titleStat.cached += 1; continue; }'], "service"],
   ["H6 当前页不再补标题（首屏标题全空）", ["    await ensureTitles(slice);", ""], "service"],
-  ["H7 titleLimit=0 也去搜标题（最快路径失效）", ["      if (titleLimit === 0) {\n        titleStat.skipped = true;\n        return;\n      }", "      if (false) {\n        titleStat.skipped = true;\n        return;\n      }"], "service"],
+  ["H7 limit=0 也去搜标题（缓存先行只读不取被破坏）", ['      if (limit === 0 || typeof sessionQuery?.readTitleSnapshots !== "function") {', '      if (false) {'], "service"],
   // 【性能回归 · 2026-10-17 实测】搜索的标题预算必须独立于 titleLimit：
   // 否则搜索会给整个候选集折叠标题（真机 pageSize=5 的搜索仍 requested=25、冷缓存 1059 ms）。
   ["H8 搜索误用 titleLimit（预算随候选集膨胀）", ["      await ensureTitles(items, titleSearchLimit);", "      await ensureTitles(items);"], "service"],
@@ -125,11 +125,11 @@ const MUTANTS = [
   // CI 要求 survived=0 正是为了逼出这种「静默失效」，不要靠放宽 CI 去掩盖它。
   ["N3 rm 失败不再记录（静默跳过）", ["      } catch (cause) {\n        failures.push(`${dir} :: ${cause?.code ?? \"unknown\"}: ${String(cause?.message ?? cause)}`);\n      }\n    }\n  }", "      } catch (cause) {\n        void cause;\n      }\n    }\n  }"], "artifacts"],
   ["N4 lstat 非 ENOENT 错误重新被吞", ["        if (cause?.code !== \"ENOENT\") {\n          failures.push(`${dir} :: lstat ${cause?.code ?? \"unknown\"}: ${String(cause?.message ?? cause)}`);\n        }\n        continue; // ENOENT 确实等于「不存在」——正常跳过", "        continue;"], "artifacts"],
-  ["N5 对偶拼写守卫不查持久语料（误删另一个会话）", ["      if (persistedIds !== null && persistedIds !== undefined && persistedIds.has(id)) return true;\n", ""], "service"],
-  ["N6 守卫不可用时仍然放行删除（宁可误删）", ["        const guardUsable = config.matchAlternateIdSpelling === true && persistedIds !== null;\n        const isKnownSession = guardUsable ? makeKnownSessionProbe(liveIds, persistedIds) : null;", "        const isKnownSession = makeKnownSessionProbe(liveIds, persistedIds);"], "service"],
+  ["N5 对偶拼写守卫不查持久语料（误删另一个会话）", ['    const known = persistedIds !== null ? makeKnownSessionProbe(new Set(), persistedIds) : null;', '    const known = () => false;'], "service"],
+  ["N6 守卫不可用时仍然放行删除（宁可误删对偶拼写）", ['    const known = persistedIds !== null ? makeKnownSessionProbe(new Set(), persistedIds) : null;', '    const known = persistedIds === null ? (() => false) : makeKnownSessionProbe(new Set(), persistedIds);'], "service"],
   ["N7 partial 退回窄定义（磁盘失败被报成完整成功）", ["          partial: degradations.length > 0,", "          partial: !detached && artifacts.count === 0,"], "service"],
-  ["N8 complete 不再反映降级清单", ["        value.complete = value.degradations.length === 0;", "        value.complete = true;"], "service"],
-  ["N9 删除不再取新鲜快照（吃过期 TTL 缓存）", ["          : await freshRunningSnapshot();", "          : await runningSnapshot();"], "service"],
+  ["N8 complete 不再反映降级清单", ['              complete: degradations.length === 0,', '              complete: true,'], "service"],
+  ["N9 删除不再取新鲜快照（吃过期 TTL 缓存）", ['          const snapshot = probeTtl === 0 ? await freshRunningSnapshot() : (options.runningSnapshot !== undefined ? options.runningSnapshot : await freshRunningSnapshot());', '          const snapshot = options.runningSnapshot !== undefined ? options.runningSnapshot : await runningSnapshot();'], "service"],
 ];
 
 let killed = 0;
@@ -157,7 +157,7 @@ try {
       // 它是本轮整改的核心断言。漏掉它会让 N5–N8 这类「把修复改回旧行为」的变异
       // 全部存活（实测踩到过：7 条存活其实是我的测试没跑）。
       const suite = target === "service"
-        ? ["--test", "test/contract.test.mjs", "test/service.test.mjs", "test/fault-injection.test.mjs"]
+        ? ["--test", "test/contract.test.mjs", "test/service.test.mjs", "test/fault-injection.test.mjs", "test/regression-audit-round2.test.mjs"]
         : target === "artifacts"
           ? ["--test", "test/artifacts.test.mjs", "test/fault-injection.test.mjs"]
           : ["--test", "test/client.test.mjs", "test/render.test.mjs"];

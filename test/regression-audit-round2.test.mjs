@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
+import { mkdtempSync, writeFileSync, mkdirSync, existsSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { readJsonBody } from "../lib/http.js";
 import { createService, __resetInFlight } from "../lib/service.js";
 import { resolveConfig } from "../lib/config.js";
@@ -257,4 +260,104 @@ test("权限与重试收口：peer 缺失或未知一律 403；cleanup-unavailab
   assert.equal(v.outcomes[0].outcome, "refused");
   assert.equal(v.outcomes[0].retryable, false);
   assert.deepEqual(v.retry, [], "origin-refused 在父会话未删时不应进入重试清单");
+});
+
+
+test("变异守护 N5：对偶拼写对应另一个真实会话时，回退缓存清理不删它的文件", async () => {
+  __resetInFlight();
+  const home = mkdtempSync(join(tmpdir(), "dscc-n5-"));
+  const prev = process.env.DSH_HOME;
+  process.env.DSH_HOME = home;
+  try {
+    const id = "11111111-2222-3333-4444-555555555555";
+    const sib = "session-" + id;
+    const cdir = join(home, "storages", "session_projcache", "sessions");
+    mkdirSync(cdir, { recursive: true });
+    writeFileSync(join(cdir, id + ".json"), "{}");
+    writeFileSync(join(cdir, sib + ".json"), "{}");
+    const ctx = {
+      logger: { warn() {}, debug() {} },
+      get(name) {
+        if (name === "workspaceRegistry") return { list: () => [], deleteSession: async (x) => [x] };
+        if (name === "sessionController") return { list: async () => ({ items: [] }) };
+        if (name === "sessionQuery") return { listSessions: async () => [{ header: { id } }, { header: { id: sib } }] };
+        return undefined;
+      },
+    };
+    const svc = createService(ctx, resolveConfig({ audit: false, matchAlternateIdSpelling: true }), auditOff);
+    await svc.deleteSession(id);
+    assert.ok(existsSync(join(cdir, sib + ".json")), "另一个真实会话的对偶缓存绝不能被删");
+  } finally {
+    if (prev === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = prev;
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("变异守护 N6：持久语料不可读（守卫不可用）时，回退缓存清理不碰对偶拼写缓存", async () => {
+  __resetInFlight();
+  const home = mkdtempSync(join(tmpdir(), "dscc-n6-"));
+  const prev = process.env.DSH_HOME;
+  process.env.DSH_HOME = home;
+  try {
+    const id = "22222222-3333-4444-5555-666666666666";
+    const sib = "session-" + id;
+    const cdir = join(home, "storages", "session_projcache", "sessions");
+    mkdirSync(cdir, { recursive: true });
+    writeFileSync(join(cdir, id + ".json"), "{}");
+    writeFileSync(join(cdir, sib + ".json"), "{}");
+    const ctx = {
+      logger: { warn() {}, debug() {} },
+      get(name) {
+        if (name === "workspaceRegistry") return { list: () => [], deleteSession: async (x) => [x] };
+        if (name === "sessionController") return { list: async () => ({ items: [] }) };
+        if (name === "sessionQuery") return { listSessions: async () => { throw new Error("corpus down"); } };
+        return undefined;
+      },
+    };
+    const svc = createService(ctx, resolveConfig({ audit: false, matchAlternateIdSpelling: true }), auditOff);
+    await svc.deleteSession(id);
+    assert.ok(existsSync(join(cdir, sib + ".json")), "守卫不可用时必须收紧：对偶拼写缓存保留");
+  } finally {
+    if (prev === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = prev;
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("变异守护 N8：投影缓存域表 deleteMany 写失败时 complete=false 且 partial=true", async () => {
+  __resetInFlight();
+  const ctx = {
+    logger: { warn() {}, debug() {} },
+    get(name) {
+      if (name === "storageDomain") return { get: () => ({ table: () => ({ get: () => undefined, deleteMany: async () => { throw new Error("disk full"); } }) }) };
+      if (name === "sessionController") return { list: async () => ({ items: [] }) };
+      if (name === "workspaceRegistry") return { list: () => [], deleteSession: async (id) => [id] };
+      return undefined;
+    },
+  };
+  const svc = createService(ctx, resolveConfig({ audit: false, removeProjectionCache: true }), auditOff);
+  const r = await svc.deleteSession("degraded-cache-case", { kind: "test" });
+  assert.equal(r.ok, true);
+  assert.equal(r.value.complete, false);
+  assert.equal(r.value.partial, true);
+});
+
+test("变异守护 N9：默认 TTL 下删除会话也不吃旧运行态缓存快照", async () => {
+  __resetInFlight();
+  let runningNow = false;
+  let officialDeleted = false;
+  const ctx = {
+    logger: { warn() {}, debug() {} },
+    get(name) {
+      if (name === "sessionController") return { list: async () => ({ items: [{ sessionId: "fresh-a", running: runningNow }] }) };
+      if (name === "workspaceRegistry") return { list: () => [], deleteSession: async (id) => { officialDeleted = true; return [id]; } };
+      if (name === "sessionQuery") return { listSessions: async () => [{ header: { id: "fresh-a" } }] };
+      return undefined;
+    },
+  };
+  const svc = createService(ctx, resolveConfig({ audit: false, runningProbeTtlMs: 60000, requireIdleSession: true }), auditOff);
+  await svc.listSessions({}); // 用 idle 填充 TTL 运行态缓存
+  runningNow = true;
+  const r = await svc.deleteSession("fresh-a", { kind: "test" });
+  assert.equal(r.ok, false, "TTL 内刚变成 running 的会话必须被新鲜探测拦住");
+  assert.equal(officialDeleted, false);
 });
