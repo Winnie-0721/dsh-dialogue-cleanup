@@ -74,8 +74,8 @@ window.__ModuleLoader__.load({
         "done.audit": "审计：{path}",
         "done.auditOff": "审计：未开启",
         "done.auditFailed": "审计写入失败：{error}",
-        "done.partial": "注意：没有摘除内存条目，也没有找到磁盘工件 —— 这个 id 可能本来就不存在。",
-        "done.reloadHint": "侧边栏会话行会在宿主刷新列表后消失；若仍显示，刷新页面即可。（删除成功后已主动通知侧边栏，正常情况下它会自己消失。）",
+        "done.partial": "注意：删除已完成但有降级步骤（详见降级列表），请核对上方信息。",
+        "done.reloadHint": "侧栏会话行随官方会话生命周期事件移除；若界面仍显示旧行，刷新页面即可同步。",
         // 已成功通知官方侧栏移除该行（Host emit 了已声明的 Remote Event
         // api-session/removed，客户端据此把 id 从列表里抹掉）——
         // 这才是「删了却还在未分组里」的真修法：持久化数据早就清干净了，
@@ -212,8 +212,8 @@ window.__ModuleLoader__.load({
         "done.audit": "Audit: {path}",
         "done.auditOff": "Audit: disabled",
         "done.auditFailed": "Audit write failed: {error}",
-        "done.partial": "Note: nothing was detached and no on-disk artifact was found — this id may not have existed.",
-        "done.reloadHint": "The sidebar row disappears once the host refreshes its list; reload the page if it lingers. (A successful delete already notifies the sidebar, so it normally drops on its own.)",
+        "done.partial": "Note: deleted, but some cleanup steps were degraded (see details above).",
+        "done.reloadHint": "Sidebar rows disappear with the official session lifecycle events; reload the page if a stale row lingers.",
         // The Host emitted the declared Remote Event `api-session/removed`, so the
         // sidebar drops the row itself. This is the real fix for "deleted but still
         // shows under Ungrouped": the on-disk data was already gone — the only

@@ -142,6 +142,7 @@ function boot(fetchImpl) {
   if (definition === null) throw new Error("client.js 没有自注册");
 
   const registered = [];
+  let contextMenusDef = null;
   definition
     .factory((id) => {
       if (id === "react") return react.React;
@@ -161,11 +162,12 @@ function boot(fetchImpl) {
         getLocale: () => ({ active: "zh", locales: [], revision: 1 }),
         subscribe: () => () => {},
       },
+      contextMenus: { register: (d) => { contextMenusDef = d; return () => {}; } },
       get: () => undefined,
       effect: (cb) => cb(),
     });
 
-  return { ...react, registered };
+  return { ...react, registered, getContextMenus: () => contextMenusDef };
 }
 
 // ── 4. 组件树 → HTML 字符串 ──
@@ -220,105 +222,147 @@ function toHtml(node) {
   return VOID_TAGS.has(type) ? open : `${open}${inner}</${type}>`;
 }
 
-// ── 5. 演示数据（内容虚构，渲染路径 100% 真实）──
+// ── 5. 演示数据（内容虚构，渲染路径 100% 真实；与默认筛选口径一致）──
 const projects = ["E:\\Code\\dsh-plugin-market", "E:\\Code\\dsh-dialogue-cleanup", "E:\\Code\\Personal-Web"];
 const titles = [
   "对齐输入框：筛选区与搜索框右边界", "检查自身代码质量并优化性能",
   "复刻 dsh-plugin-market 的打包发布流程", "分类里加一个已归档的",
   "会话逻辑也不对，参考原项目", "字宽统一一下，改成和对话类型等宽",
   "设置页导航图标做成小扫把的样子", "检查 npm 有没有与本插件名重复的项目",
-  "插件名称改为 dsh-dialogue-cleanup", "项目代码放入 E:\\Code 并发布到 github 和 npm",
-  "删除所选按钮鼠标移上去会消失", "面板入口放置在设置页面",
-  "正在读取会话清单太慢 还有删除逻辑有问题", "可视化面板：批量管理",
-  "把 client.js 拆成独立文件", "语言跟随官方 harness 本体",
+  "插件名称改为 dsh-dialogue-cleanup", "可视化面板：批量管理",
 ];
 const items = titles.map((title, i) => ({
   sessionId: `0f${String(i).padStart(2, "0")}c4a1e-9b2d-4c7e-8a31-${String(100000 + i * 137).padStart(6, "0")}`,
   title,
+  titleState: "ready",
   project: projects[i % projects.length],
   workspaceTitle: projects[i % projects.length].split("\\").pop(),
-  running: i === 3 || i === 11,
+  classification: "main",
+  running: i === 2 || i === 7,
   blank: false,
-  live: i % 7 !== 5,
+  live: i % 4 !== 2,
   persisted: true,
-  archived: i % 5 === 4,
-  subagent: i % 6 === 1,
-  createdAt: new Date(Date.UTC(2026, 9, 14 - i, 9, 12)).toISOString(),
+  archived: i === 4 || i === 8,
+  subagent: false,
+  origin: "main",
+  createdAt: new Date(Date.UTC(2026, 9, 14, 9, 12 - i)).toISOString(),
   updatedAt: new Date(Date.UTC(2026, 9, 14, 15, 30 - i)).toISOString(),
-  deletable: !(i === 3 || i === 11),
-  blockedReason: i === 3 || i === 11 ? "会话正在运行" : null,
+  deletable: !(i === 2 || i === 7),
+  blockedReason: i === 3 || i === 9 ? "会话正在运行" : null,
 }));
 
-const listBody = {
-  ok: true,
-  value: {
-    total: items.length,
-    page: { page: 1, pageSize: 50, pages: 1 },
-    items,
-    projects,
-    archived: { filter: "show", total: 4, known: true, subagentTotal: 3 },
-    kind: { filter: "main", subagentTotal: 3, mainTotal: 13 },
-    titles: { requested: items.length, cached: 11, fetched: 5, failed: 0, truncated: 0, skipped: false },
-    tookMs: 42,
-  },
+const makeListBody = (reqUrl) => {
+  const u = new URL(String(reqUrl), "http://local");
+  const blankParam = u.searchParams.get("blank") || "hide";
+  // 空会话开关切到 show 时把 blankHiddenCount 清掉（演示数据行本身仍是主会话）
+  return {
+    ok: true,
+    value: {
+      total: 10,
+      page: { page: 1, pageSize: 50, pages: 1 },
+      items,
+      projects,
+      blank: { filter: blankParam, total: 9, hiddenInView: blankParam === "hide" ? 7 : 0 },
+      archived: { filter: u.searchParams.get("archived") || "show", total: 3, known: true, subagentTotal: 0 },
+      kind: { filter: u.searchParams.get("kind") || "main", subagentTotal: 4, unknownTotal: 1, mainTotal: 10 },
+      titles: { requested: items.length, cached: 7, fetched: 5, failed: 0, truncated: 0, skipped: false },
+      tookMs: 38,
+    },
+  };
 };
 
-const app = boot(async () => ({ status: 200, json: async () => listBody }));
+const app = boot(async (url, init) => {
+  if (String(url).endsWith("/delete") && init?.method === "POST") {
+    const body = JSON.parse(String(init.body || "{}"));
+    const ids = Array.isArray(body.sessionIds) ? body.sessionIds : [body.sessionId];
+    return {
+      status: 200,
+      json: async () => ({
+        ok: true,
+        value: {
+          sessionId: ids[0],
+          deletedIds: [...ids, ids[0] + "-sub"],
+          deletedCount: ids.length + 1,
+          cacheFiles: ids.length * 2,
+          detached: true,
+          partial: false,
+          complete: true,
+          audit: { ok: true, path: "C:\\Users\\demo\\.dsh\\logs\\dialogue-cleanup.jsonl" },
+        },
+      }),
+    };
+  }
+  return { status: 200, json: async () => makeListBody(url) };
+});
 const slotOf = (re) => app.registered.find((r) => re.test(r.options.name));
 const paint = (entry, props = {}) => {
   app.beginRender();
   return app.render(app.React.createElement(entry.component, props));
 };
 
-// ── 截图 1：设置页里的批量管理面板 ──
+const findAll = (node, pred, out = []) => {
+  if (!node || typeof node !== "object") return out;
+  if (Array.isArray(node)) { node.forEach((n) => findAll(n, pred, out)); return out; }
+  if (pred(node)) out.push(node);
+  findAll(node.children, pred, out);
+  return out;
+};
+
 const sectionEntry = slotOf(/section/i);
-if (!sectionEntry) throw new Error("找不到 settings.section 注册项");
-paint(sectionEntry, { close: () => {} });
-app.flushEffects();
-await new Promise((r) => setTimeout(r, 0));
-paint(sectionEntry, { close: () => {} });
-app.flushEffects();
-await new Promise((r) => setTimeout(r, 0));
-const panelTree = paint(sectionEntry, { close: () => {} });
-app.flushEffects();
+const overlayEntry = slotOf(/overlay/i);
+if (!sectionEntry || !overlayEntry) throw new Error("缺少 settings.section 或 shell.overlay 注册项");
 
-// ── 截图 2：确认框 ──
-// 走真实路径：在面板里找到某一行「删除」按钮的 onClick 并调用它 —— 它会 setDialog(...)，
-// 于是 overlay 组件下一次渲染就有内容（而不是手工拼一个确认框）。
-const rows = [];
-(function collect(node) {
-  if (!node || typeof node !== "object") return;
-  if (Array.isArray(node)) { node.forEach(collect); return; }
-  const cls = typeof node.props?.className === "string" ? node.props.className : "";
-  if (cls.includes("dscc-row")) rows.push(node);
-  collect(node.children);
-})(panelTree);
+const renderPanel = async () => {
+  paint(sectionEntry, {}); app.flushEffects();
+  await new Promise((r) => setTimeout(r, 0));
+  paint(sectionEntry, {}); app.flushEffects();
+  await new Promise((r) => setTimeout(r, 0));
+  const tree = paint(sectionEntry, {}); app.flushEffects();
+  return tree;
+};
 
-let targetBtn = null;
-for (const row of rows) {
-  let btn = null;
-  (function walk(n) {
-    if (!n || typeof n !== "object") return;
-    if (Array.isArray(n)) { n.forEach(walk); return; }
-    const cls = typeof n.props?.className === "string" ? n.props.className : "";
-    if (cls.includes("dscc-row-actions") && n.props?.disabled !== true) btn = n;
-    walk(n.children);
-  })(row);
-  if (btn?.props?.onClick) { targetBtn = btn; break; }
+let panelTree = await renderPanel();
+const initialOverlay = paint(overlayEntry, {});
+const cleanPanelTree = panelTree;
+
+// 单条确认：走官方 contextMenus 贡献的 resolve(...)[0].run() 真实入口
+const cm = app.getContextMenus();
+if (!cm?.resolve) throw new Error("contextMenus.register 未被调用");
+const menuItem = cm.resolve({ sessionId: items[0].sessionId, displayTitle: items[0].title }).find((m) => m.id === "dialogue-cleanup.delete");
+menuItem.run();
+const singleDialog = paint(overlayEntry, {});
+
+// 单条结果：点击「永久删除」走真实 run() -> fetch POST /delete -> 结果卡
+(function clickConfirmOk(node) {
+  for (const btn of findAll(node, (n) => n.type === "button" && typeof n.props?.className === "string" && n.props.className.includes("dscc-btn-danger"))) {
+    btn.props.onClick(); return;
+  }
+  throw new Error("确认框里找不到永久删除按钮");
+})(singleDialog);
+await new Promise((r) => setTimeout(r, 20));
+const resultDialog = paint(overlayEntry, {});
+// 关闭结果框
+(function closeDlg(node) {
+  for (const btn of findAll(node, (n) => n.type === "button" && typeof n.props?.className === "string" && n.props.className.includes("dscc-btn-primary"))) {
+    btn.props.onClick(); return;
+  }
+})(resultDialog);
+
+// 批量确认：在面板勾选前 3 个可删除行，再点击批量条上的「删除所选（3）」
+panelTree = await renderPanel();
+for (let step = 0; step < 3; step++) {
+  const boxes = findAll(panelTree, (n) => n.type === "input" && n.props?.className === "dscc-row-check" && !n.props.disabled && !n.props.checked);
+  if (boxes.length === 0) break;
+  boxes[0].props.onChange({ target: { checked: true } });
+  panelTree = paint(sectionEntry, {}); app.flushEffects();
 }
+panelTree = paint(sectionEntry, {}); app.flushEffects();
+const bulkBtn = findAll(panelTree, (n) => n.type === "button" && typeof n.props?.className === "string" && n.props.className.includes("dscc-btn-danger"))[0];
+if (!bulkBtn) throw new Error("勾选后未出现批量删除按钮");
+bulkBtn.props.onClick();
+const bulkDialog = paint(overlayEntry, {});
 
-const overlayEntry = slotOf(/overlay|scrim|confirm/i);
-let dialogTree = null;
-if (targetBtn && overlayEntry) {
-  targetBtn.props.onClick({ preventDefault() {}, stopPropagation() {} });
-  dialogTree = paint(overlayEntry, {});
-} else {
-  throw new Error(`未能走到确认框路径（targetBtn=${!!targetBtn} overlayEntry=${!!overlayEntry}）`);
-}
-
-// 原生 <dialog> 未经 showModal() 时默认 display:none。替身没有真实 DOM，
-// showModal() 调不到，所以这里补上 open 属性 —— 等价于「showModal 已执行」，
-// 不是伪造内容：真实环境由组件自己的 useEffect + showModal() 完成。
+// ── 6. HTML 包装与无头 Edge 栅格化 ──
 const asOpenDialog = (node) => {
   if (!node || typeof node !== "object") return node;
   if (Array.isArray(node)) return node.map(asOpenDialog);
@@ -331,38 +375,60 @@ const asOpenDialog = (node) => {
 const themeVars = `
 :root {
   --dsw-alias-bg-base: #ffffff;
+  --dsw-alias-bg-layer-1: #f8fafc;
+  --dsw-alias-bg-layer-2: #ffffff;
   --dsw-alias-bg-elevated: #ffffff;
   --dsw-alias-bg-sunken: #f5f6f7;
+  --dsw-alias-bg-mask-1: rgba(15, 23, 42, 0.28);
+  --dsw-mask-blur: blur(4px);
+  --dsw-alias-settings-card-fill: #ffffff;
+  --dsw-alias-settings-card-stroke: #e5e7eb;
+  --dsw-alias-menu-surface-fill: #ffffff;
   --dsw-alias-label-primary: #1a1a1a;
   --dsw-alias-label-secondary: #6b7280;
   --dsw-alias-label-tertiary: #9ca3af;
-  --dsw-alias-border-l2: #e5e7eb;
+  --dsw-alias-label-primary-foreground: #ffffff;
+  --dsw-alias-border-l1: #e5e7eb;
   --dsw-alias-border-l3: #d1d5db;
+  --dsw-alias-border-l4: #e5e7eb;
   --dsw-alias-brand-primary: #4d6bfe;
   --dsw-alias-brand-primary-hover: #3f5ae0;
+  --dsw-alias-button-primary-fill: #4d6bfe;
+  --dsw-alias-button-primary-hover: #3f5ae0;
   --dsw-alias-state-error-primary: #dc2626;
   --dsw-alias-state-warn-primary: #d97706;
   --dsw-alias-state-success-primary: #16a34a;
+  --dsw-alias-state-idle-primary: #16a34a;
+  --dsw-alias-state-business-primary: #4d6bfe;
   --dsw-alias-interactive-bg-hover: #f3f4f6;
+  --dsw-alias-interactive-bg-active: #e5e7eb;
+  --dsw-radius-panel: 28px;
+  --dsw-radius-lg: 14px;
+  --dsw-radius-md: 10px;
+  --dsw-radius-sm: 8px;
+  --dsw-radius-xs: 6px;
+  --dsw-radius-xl: 18px;
+  --dsw-elevation-prominent: 0 18px 48px rgba(15, 23, 42, 0.16), 0 4px 12px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(15, 23, 42, 0.06);
+  --dsw-focus-ring-color: rgba(77, 107, 254, 0.35);
+  --dsw-focus-ring-width: 2px;
+  --dsw-transition-duration: 0.15s;
 }
-body { margin: 0; padding: 24px; background: #f5f6f7; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
-.dscc-shot { width: 880px; margin: 0 auto; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 20px 22px; }
-/* 截图环境把 dialog 摆成居中卡片（真实环境由 showModal() 的 top layer 负责） */
-dialog.dscc-modal[open] { position: static; display: block; border: 0; padding: 0; margin: 0; background: transparent; width: auto; height: auto; }
-dialog.dscc-modal[open] .dscc-scrim { position: static; inset: auto; }
+body { margin: 0; padding: 0; background: #f5f6f7; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+.dscc-shot { width: 880px; margin: 0 auto; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 20px 22px; box-sizing: content-box; }
+.dscc-modal { position: fixed; inset: 0; }
 `;
 
-const page = (inner) =>
-  `<!doctype html><html lang="zh"><head><meta charset="utf-8"><style>${themeVars}\n${css}</style></head><body>${inner}</body></html>`;
+const page = (inner, extraCss = "") =>
+  `<!doctype html><html lang="zh"><head><meta charset="utf-8"><style>${themeVars}
+${css}
+${extraCss}</style></head><body>${inner}</body></html>`;
 
-writeFileSync(join(WORK, "panel.html"), page(`<div class="dscc-shot">${toHtml(panelTree)}</div>`), "utf8");
-writeFileSync(
-  join(WORK, "confirm.html"),
-  page(`<div class="dscc-shot" style="width:420px">${toHtml(asOpenDialog(dialogTree))}</div>`),
-  "utf8"
-);
+writeFileSync(join(WORK, "panel.html"), page(`<div style="padding:20px 0"><div class="dscc-shot">${toHtml(cleanPanelTree)}</div></div>`), "utf8");
+const backdrop = `<div style="padding:20px 0; filter:saturate(0.9)"><div class="dscc-shot">${toHtml(initialOverlay ? panelTree : panelTree)}</div></div>`;
+writeFileSync(join(WORK, "confirm.html"), page(`${backdrop}${toHtml(asOpenDialog(singleDialog))}`), "utf8");
+writeFileSync(join(WORK, "bulk-confirm.html"), page(`${backdrop}${toHtml(asOpenDialog(bulkDialog))}`), "utf8");
+writeFileSync(join(WORK, "result.html"), page(`${backdrop}${toHtml(asOpenDialog(resultDialog))}`), "utf8");
 
-// ── 6. 无头 Edge 栅格化 ──
 const EDGE_CANDIDATES = [
   "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
   "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
@@ -372,14 +438,12 @@ const EDGE_CANDIDATES = [
 const edge = EDGE_CANDIDATES.find((p) => existsSync(p));
 if (!edge) {
   console.error(`找不到 Edge —— HTML 已生成在：${WORK}`);
-  console.error("请安装 Microsoft Edge 后重跑，或自行对该 HTML 截图。");
   process.exit(2);
 }
 
 const shoot = (htmlName, pngName, w, h) => {
   const url = "file:///" + join(WORK, htmlName).replace(/\\/g, "/");
   const png = join(OUT, pngName);
-  // --window-size 必须整体成串；拆成两个参数时 Edge 会把尺寸截断成首个数字。
   execFileSync(
     edge,
     [
@@ -398,8 +462,10 @@ const shoot = (htmlName, pngName, w, h) => {
   return png;
 };
 
-shoot("panel.html", "panel.png", 940, 1180);
-shoot("confirm.html", "confirm.png", 500, 400);
+shoot("panel.html", "panel.png", 960, 1200);
+shoot("confirm.html", "confirm.png", 1000, 720);
+shoot("bulk-confirm.html", "bulk-confirm.png", 1000, 760);
+shoot("result.html", "result.png", 1000, 700);
 
 rmSync(WORK, { recursive: true, force: true });
-console.log("已重新生成：docs/assets/panel.png、docs/assets/confirm.png");
+console.log("已重新生成：docs/assets/{panel,confirm,bulk-confirm,result}.png");

@@ -15,7 +15,7 @@
 <p align="center">One row in the session <code>...</code> menu for a single delete, plus a bulk management page inside Settings.</p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/panel.png" alt="Bulk management panel in Settings: search, filters, per-row status badges and 16 session rows" width="760" />
+  <img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/panel.png" alt="Bulk management panel in Settings: search, project/state/kind/archive/blank filters, per-row status badges and 10 session rows" width="760" />
 </p>
 
 <p align="center">
@@ -61,35 +61,56 @@ positioning made concrete:
 - **Subagent rows are labelled.** The official sidebar hides `origin: 'subagent'` rows entirely, so
   whenever those rows do appear (kind = subagent / all) each one is explicitly badged — a subagent
   session must never look like an ordinary conversation.
-- **It says what it actually did.** The result line reports ok / failed / degraded and the confirmed
-  `deletedIds` set (including descendants). Failures from the official deletion protocol keep their
+- **It says what it actually did.** The result dialog reports the confirmed `deletedIds` count
+  (including descendants), the number of projection-cache entries cleaned, and the audit log path
+  (or an explicit `audit.ok=false` warning). Failures from the official deletion protocol keep their
   own reason verbatim.
-- **Errors are semantically truthful.** Unlike the upstream package (which always answered `200`),
-  this one uses real status codes: 400 / 403 / 404 / 405 / 409 / 429 / 500.
+- **Errors are semantically truthful.** HTTP 400 / 403 / 404 / 405 / 429 / 500 are used for transport
+  and request errors (403 non-owner, 429 rate limit, 400 bad body). Domain-level refusals from the
+  safety valve or official protocol inside a valid `/delete` call return HTTP 200 with
+  `{ ok: false, error: { code, message, hint? } }` (or per-item outcomes in batch mode), never fake success.
 
 ## UI at a glance
 
-**The confirmation overlay: irreversible, and it says so.** Two closing paths only — an explicit
-Cancel button, or `Esc`. Clicking the scrim deliberately does **not** dismiss it, because a
-mis-click on an irreversible delete should not cost you your chance to confirm:
+**The bulk panel (Settings → Dialogue Cleanup)** — search by title, session id or project path, plus
+project / state / session-kind / archive / blank-session filters, sort, paging and per-row badges
+(`Idle` / `Running` / `Archived` / `Subagent` / `Unknown`). Running rows are not selectable. Archived
+sessions are **shown by default**, while blank sessions are hidden by default (the hidden count is
+rendered right inside the blank-filter selector).
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/confirm.png" alt="Delete confirmation: permanent deletion warning, session id, and Cancel / 永久删除 buttons" width="440" />
+  <img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/panel.png" alt="Bulk management panel in Settings" width="760" />
 </p>
 
-The overlay is a **native `<dialog>` driven by `showModal()`**, so it enters the browser's *top
-layer* and therefore stacks above the Settings panel it was opened from (a plain positioned element
-could not). That also brings a real focus trap and correct `Esc` semantics for free — and it needs no
-portal outside the component tree.
+**Single-session confirmation (sidebar context menu)** — triggered through the official `contextMenus`
+data contribution. The overlay is a **native `<dialog>` driven by `showModal()`**, so it enters the
+browser's *top layer* above Settings, with focus management and `Esc` handling that refuses to close
+while busy. Clicking the scrim deliberately does **not** dismiss it.
 
-**The bulk panel (inside Settings)** — search, project / state / session-kind / archive filters,
-sort, paging, and per-row status badges. The badges in the screenshot above come from real render
-output: `空闲` (idle) / `运行中` (running, not selectable) / `子代理` (subagent) / `已归档` (archived).
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/confirm.png" alt="Single-session delete confirmation dialog" width="520" />
+</p>
 
-> The two screenshots are generated from the **actual component tree and the actual CSS** by
-> `scripts/render-shot.mjs` (the same React stand-in the render tests use), rasterised with headless
-> Edge. They are not hand-drawn mockups; they are also not a photograph of a live GUI — see
-> [Honest limitations](#honest-limitations).
+**Bulk confirmation** — selected rows are submitted as **one** `POST /delete` request (`sessionIds`).
+The dialog warns that the batch continues on the server even if the browser disconnects, and never
+invents a fake per-item progress bar.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/bulk-confirm.png" alt="Bulk delete confirmation for three selected sessions" width="520" />
+</p>
+
+**Result dialog** — reports real figures from the official deletion result: sessions removed (including
+cascaded descendants), projection-cache entries cleaned via the official storage domain, and the audit
+log path (or an explicit audit failure warning).
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/result.png" alt="Delete result dialog showing deleted count, cache entries cleaned and audit path" width="520" />
+</p>
+
+> All four screenshots are generated from the **actual component tree and the actual CSS** by
+> `scripts/render-shot.mjs` (driving the real `contextMenus` callback, row checkboxes and confirm button)
+> and rasterised with headless Edge. They are not hand-drawn mockups; they are also not a photograph
+> of a live GUI — see [Honest limitations](#honest-limitations).
 
 ## Quick Start
 
@@ -118,16 +139,16 @@ One npm package carries both halves, installed into the host per the official pl
   `lib/artifacts.js`; the audit trail in `lib/audit.js`.
 - **Client half (browser)** — `client.js`, a single-file bundle registered through
   `window.__ModuleLoader__.load({ id, factory })`, with **zero dependencies beyond `require("react")`**.
-- **Both entry points are official slots; neither touches the DOM:**
-  - `ctx.contextMenus.register` (`id: "session.dialogue-cleanup.delete"`, `target: "session"`, `order: 700`, `afterContent: true`, `separatorBefore: true`, `danger: true`) → the single-delete menu action, rendered after the official Archive item (`order: 600`), opening the confirmation dialog.
+- **Entry points use official extension slots and data contributions:**
+  - `ctx.contextMenus.register` (`id: "session.dialogue-cleanup.delete"`, `target: "session"`, `order: 700`, `afterContent: true`, `separatorBefore: true`, `danger: true`) → data contribution to the official session context menu, placed after Archive (`order: 600`); its `run` callback opens the confirmation dialog. `contextMenus` is in the client `inject` list and is required.
   - `settings.section` (`id: dialogue-cleanup`, `order: 25`, after the shipped
     `account(-10) / general(0) / models(10) / plugins(15) / agent-presets(20)`) → entry **and** panel.
     One registration is one Settings page, whose content renders in the panel's content column.
 - **Because the panel lives in Settings it needs no `layout` service** and does not compete for space
   in `main` or the sidebar — one fewer optional dependency and one fewer degradation branch.
-- **The stylesheet travels with the component.** The menu item renders its own `<style>` beside
-  itself (finding H1 of the project's own audit: the row was rendering unstyled because the
-  stylesheet was only injected on the settings path).
+- **Overlay lives in `shell.overlay` and the stylesheet travels with the component.** The
+  confirmation / result dialog registers through `ctx.slots.inject("shell.overlay", ...)` and
+  renders its own `<style>` next to itself, so it works without the Settings page being open.
 
 ### The deletion sequence (official `workspaceRegistry.deleteSession`)
 
@@ -137,19 +158,37 @@ fakes `api-session/removed` broadcasts. Deletion delegates to the Host's public
 
 1. **Optional local safety valve** — with `requireIdleSession: true` (default), running sessions are refused first (409 `refused`); turn it off to let the official release mechanism stop them.
 2. **Official deletion protocol** — checks the root and subagent lineage (`WorkspaceSessionDeleteOriginError`) and persistence capability (`WorkspaceSessionDeleteUnsupportedError`); collects subagent/side-conversation descendants; dispatches `workspace/session-stop` (stopping agents, schedule tasks and jobs, with `WorkspaceSessionReleaseTimeoutError` on timeout); reserves cross-process write locks via `reserveDeletion` (`SessionAlreadyOwnedError` if held by another process); deletes descendants before the root; removes only confirmed-gone IDs from registry/workspace state; and emits `workspace/session-deleted`.
-3. **Projection-cache cleanup** — removes leftover derived `session_projcache` files with symlink/path guards (never the main session history directory).
+3. **Projection-cache cleanup** — borrows the already-open official storage domain `storageDomain.get('session_projcache').table('sessions')` and calls `deleteMany` on all confirmed `deletedIds` (including cascaded descendants), removing both in-memory table rows and on-disk JSON files. It never opens or closes the domain of the host. Only when the domain is unavailable does it fall back to guarded file deletion (covering all `deletedIds`, with alternate-spelling guards and symlink/real-path checks). In a batch, cache cleanup runs once over the de-duplicated `deletedIds` union after the loop.
 4. **Write an audit line** — `<DSH_HOME>/logs/dialogue-cleanup.jsonl`.
 
 **Error mapping**: official error classes map to `origin-refused` (409), `unsupported-backend` (409), `release-timeout` (409), `session-owned` (409), `delete-failed` (500); an unknown session maps to an idempotent `noop` (`nothingDeleted: true`). The plugin never emits `api-session/removed` manually to hide sidebar rows — rows disappear via official session lifecycle events.
 
 **Permissions & origin**: all three routes (`delete`, `list`, `status`) require `peer.principal.kind === 'owner'` in addition to origin checks (non-owner gets 403 `forbidden`), and `POST /list` parses its JSON body.
 
+### Batch results and retry
+
+Batch deletion is per-item and never rolls back the whole batch. Fields in the response:
+
+| Field | Meaning |
+|---|---|
+| `requested` / `duplicates` / `total` | submitted count / duplicate ids removed / items actually processed |
+| `ok` / `fail` | items that succeeded (including `noop` and degraded) / items that failed |
+| `complete` / `degraded` / `noop` / `partial` | **counts** (not booleans) of fully clean items / degraded items / noop items (`partial` is an alias of `degraded`) |
+| `allComplete` | boolean: `true` only when every submitted item succeeded with zero degradations and zero noops |
+| `deletedCount` / `cacheFiles` | total sessions deleted across the batch (including descendants) / projection-cache entries removed by batch cleanup |
+| `outcomes[]` | per-item `outcome` (`deleted` / `noop` / `refused` / `blocked` / `failed`), `complete`, `retryable`, `error` |
+| `retry[]` | **only the ids worth retrying**; already-deleted, `noop`, `origin-refused`, `unsupported-backend` and `cleanup-unavailable` ids are excluded |
+
+**How to retry**: submit `retry` verbatim as the next `sessionIds`. Running-session refusals should be
+retried only after stopping the session. For `origin-refused` (a subagent whose parent still exists),
+deleting the parent resolves the lineage constraint.
+
 ## HTTP contract
 
 | Method | Path | Purpose |
 |---|---|---|
 | `POST` | `/api-ext/dialogue-cleanup/delete` | `{ "sessionId": "..." }` → delete one; `{ "sessionIds": [...] }` → delete many (the Host runs the same `deleteSession` per id and returns a per-id result) |
-| `POST`/`GET` | `/api-ext/dialogue-cleanup/list` | session rows with `deletable` / `blockedReason` / `classification` / `titleState` (`POST` accepts a JSON filter body) |
+| `POST`/`GET` | `/api-ext/dialogue-cleanup/list` | session rows with `deletable` / `blockedReason` / `classification` / `titleState` (`POST` accepts a JSON filter body with `query` / `project` / `running` / `archived` / `blank` / `kind` / `page` / `pageSize` / `sort`) |
 | `GET` | `/api-ext/dialogue-cleanup/status` | capabilities, config, runtime paths |
 
 Envelope: `{ ok: true, value }` / `{ ok: false, error: { code, message, hint? } }`.
@@ -194,9 +233,9 @@ with `client-modules: object schema has no dict`. All fields are plain (non-vola
 | `confirmInUi` | `true` | UI confirmation (the Host does not trust it) |
 | `titleCacheTtlMs` | `300000` | title-fold cache TTL; `0` disables |
 | `titleFetchConcurrency` | `8` | shard concurrency when folding titles |
-| `titleLimit` | `100` | max rows per page to fold titles for; `0` skips title reading |
-| `titleSearchLimit` | `40` | separate title budget for keyword search (independent of `titleLimit`); rows beyond it are reported in `titles.truncated` |
-| `runningProbeTtlMs` | `1000` | how long a running-state snapshot is reused. Turns batch delete from O(N) full-corpus list calls into O(1); `0` re-probes every item |
+| `titleLimit` | `100` | read budget per page for uncached/stale titles; already-cached titles are still filled at zero IO (`0` skips disk reads while cached titles still show) |
+| `titleSearchLimit` | `40` | separate title-read budget for keyword search (independent of `titleLimit`); uncached rows beyond it are reported in `titles.truncated` and shown in the footer |
+| `runningProbeTtlMs` | `1000` | TTL for running-state snapshots used by list filtering. Deletion does not use stale TTL caches: a single delete probes fresh state and a batch reuses one freshly fetched snapshot for its duration; `0` forces a fresh probe per item even inside a batch |
 
 ## Honest limitations
 
@@ -206,6 +245,8 @@ They are reported truthfully rather than papered over:
 - **Requires the official deletion protocol.** `engines.dsh` is `>=0.4.0-0 <0.5.0-0` and `workspaceRegistry.deleteSession` must exist. If missing, the plugin refuses with `cleanup-unavailable` instead of touching private stores or deleting directories manually.
 - **Default running-session guard.** `requireIdleSession` defaults to `true`. When turned off, the official `workspace/session-stop` flow stops agents, schedule tasks and jobs. Cross-process write locks are reserved by the official `sessionPersistence.reserveDeletion`; if another process (e.g. another CLI) holds the lock, `SessionAlreadyOwnedError` is thrown before any state changes.
 - **Persistence backend support.** Backends that report `capabilities().delete === false` (such as SQLite with shared history segments) are refused with `unsupported-backend` (409) rather than reporting a false success.
+- **Projection-cache cleanup guards.** In domain-table mode, `deleteMany` removes confirmed `deletedIds` plus only those alternate `session-` spellings that exist in the table and are not persisted sessions. In file-fallback mode, alternate spellings are skipped when the session corpus cannot be read. Symlinks and out-of-root real paths are never deleted.
+- **Fresh running probes for deletion.** Deletion never trusts a stale TTL running-state cache: single deletes probe fresh state and a batch reuses one freshly fetched snapshot (`runningProbeTtlMs: 0` re-probes every item).
 - **The screenshots are real render output, not a live-GUI photograph.** They come from the actual
   component tree + actual CSS, rasterised headless; the theme tokens are pinned to a light theme and
   the row data is a demo fixture. What the panel looks like inside a running GUI with the real theme
@@ -223,7 +264,7 @@ node scripts/run-tests.mjs
 # Release gate only (no version change, no packing, no publishing)
 pwsh -File scripts/release.ps1 -LocalOnly
 
-# Regenerate the two documentation screenshots from the real component tree
+# Regenerate the four documentation screenshots from the real component tree
 node scripts/render-shot.mjs
 ```
 
@@ -233,7 +274,7 @@ node scripts/render-shot.mjs
 > `test/*.test.mjs` itself and hands the list to `node --test`, so all three Node versions
 > and both platforms behave identically (covered by CI).
 
-The suites are currently **284 tests across 20 files** (some platform-specific symlink cases may skip without privileges; counts above the CI floor `MIN_TESTS=280` / `MIN_TEST_FILES=20` are asserted in CI):
+The suites are currently **296 tests across 21 files** (some platform-specific symlink cases may skip without privileges; counts above the CI floor `MIN_TESTS=290` / `MIN_TEST_FILES=20` are asserted in CI):
 
 | Suite | Covers |
 |---|---|
@@ -254,6 +295,7 @@ The suites are currently **284 tests across 20 files** (some platform-specific s
 | `ps-script.test.mjs` | PowerShell 5.1 BOM / encoding pitfalls |
 | `project-identity.test.mjs` | a row's project identity is **one field**: display, filtering and the dropdown are all derived from it (cwd when present, else the workspace path); case/separator variants collapse into one option |
 | `transaction-boundary.test.mjs` | delete × concurrency boundaries: a title read in flight, a batch with one refused and one malformed id, audit in flight / failing, and the three projection-cache states (normal / symlink fail-closed / root path anomaly) |
+| `regression-audit-round2.test.mjs` | **round-2 audit and cache/title guards**: body-read timeout without `unref`, domain-table `deleteMany` covering all `deletedIds` and batch-merged cleanup, `noop` audit receipt, cache-first title budget and `titleLimit: 0` search budget, `runningProbeTtlMs: 0` strict re-probe, in-flight request coalescing, fail-closed owner peer check and non-retryable `cleanup-unavailable` / `origin-refused` |
 | `title-async-prototype.test.mjs` | **a prototype, not a production path**: the reference merge state machine from `docs/archive/TITLE-ASYNC-DESIGN.md`, checked against a gate-controlled fake host (first paint unblocked, no stuck `pending`, late token rejected, deleted row not resurrected, `empty` ≠ `unreadable`) |
 | `classification.test.mjs` | session **classification** is three-state: a row seen only in the summary path must come back as `unknown`, never as `main`; evidence only accumulates (a missing field is not a counter-proof); plus a handler-level case pinning `GET /list?kind=unknown` through the HTTP whitelist |
 | `host-client-modules-compat.test.mjs` | `Config` must be a native Schemastery node: mirrors `dsh-client-modules`' `topFields` / `hasSyncedFields` and `dsh-settings`' `new Schema(toJSON())` round trip, and keeps a negative control proving the old hand-written schema shape still throws `object schema has no dict` |
@@ -276,7 +318,7 @@ Two of these exist because the corresponding bug actually shipped and was caught
 |---|---|
 | `lib/index.js` | `apply(ctx, config)` — assembles and registers the host routes |
 | `lib/service.js` | `deleteSession` — the single deletion implementation |
-| `lib/artifacts.js` | disk removal + path containment |
+| `lib/artifacts.js` | guarded projection-cache fallback removal + path/symlink containment |
 | `lib/http.js` | same-origin checks, body limits, status codes |
 | `lib/config.js` | `Config` schema + defaults |
 | `lib/audit.js` | JSONL audit trail |
@@ -286,7 +328,8 @@ Two of these exist because the corresponding bug actually shipped and was caught
 | `docs/RELEASING.md` | version rules and the release chain |
 | `scripts/release.ps1` | version bump + gate (+ CI pack/release) |
 | `scripts/render-shot.mjs` | regenerates the documentation screenshots |
-| `test/` | the 284-test regression suite |
+| `test/` | the 296-test regression suite |
+| `VERIFICATION.md` | full verification report |
 
 ## License
 

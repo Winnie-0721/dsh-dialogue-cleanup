@@ -15,7 +15,7 @@
 <p align="center">会话行 <code>...</code> 菜单里一项做单条删除，另有一页批量管理面板挂在设置页里。</p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/panel.png" alt="设置页里的批量管理面板：搜索、筛选、逐行状态徽标与 16 行会话" width="760" />
+  <img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/panel.png" alt="设置页里的批量管理面板：搜索、五组筛选、逐行状态徽标与 10 行会话" width="760" />
 </p>
 
 <p align="center">
@@ -51,31 +51,47 @@
   把下拉已经说过的话再说一遍。一键即可切换档位，任何东西都不会「悄悄消失」。
 - **子代理行明确标注。** 官方侧栏把 `origin: 'subagent'` 的行整个藏起来，所以一旦这些行出现
   （kind = 子代理 / 全部），每一行都会显式打上徽标 —— 子代理会话绝不能看起来像普通对话。
-- **它如实汇报做了什么。** 结果行给出 成功 / 失败 / 降级 / 删掉的目录数，每条失败原因**原样保留**。
-  摘不掉 live store 条目时，插件报 `detached: false`，而不是假装成功。
-- **错误码是语义正确的。** 与上游包（永远回 `200`）不同，这里用真实状态码：
-  400 / 403 / 404 / 405 / 409 / 429 / 500。
+- **它如实汇报做了什么。** 结果框给出确认删除的 `deletedIds` 数量（含级联删掉的子代理/侧边对话后代）、
+  通过官方存储域实际清理的投影缓存条数，以及审计日志路径（或明确提示 `audit.ok=false`）。每条失败原因**原样保留**。
+- **错误码是语义正确的。** 请求与传输层错误用真实 HTTP 状态码：400 / 403 / 404 / 405 / 429 / 500
+  （非 owner 403、限流 429、请求体非法 400）。安全阀或官方删除协议在合法请求内的业务拒绝返回 HTTP 200，
+  信封里 `ok: false` 并附明确业务码（批量模式按逐条 outcome 返回），绝不假报成功。
 
 ## 界面速览
 
-**确认框：不可逆，并且明说。** 只有两条关闭路径 —— 显式「取消」按钮，或 `Esc`。
-点击遮罩**故意不关闭**：一次误点不该让你损失一次确认机会。
+**批量面板（设置 → 对话清理）** —— 支持按标题、会话 id 或项目路径搜索，以及项目 / 状态 / 会话类型 /
+归档 / 空会话五组筛选、排序与分页。逐行徽标区分 `空闲` / `运行中` / `已归档` / `子代理` / `未知`，
+`运行中` 的行不可勾选。归档会话**默认显示**；空会话默认隐藏，藏掉的条数直接写在空会话筛选框的选中文字里。
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/confirm.png" alt="删除确认框：永久删除警告、会话 id，以及「取消」/「永久删除」按钮" width="440" />
+  <img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/panel.png" alt="设置页里的批量管理面板" width="760" />
 </p>
 
-这个浮层是**原生 `<dialog>` + `showModal()`** 驱动的，因此进入浏览器的 **top layer**，
-能盖在打开它的设置面板之上（普通定位元素做不到）。同时白送真正的焦点陷阱与正确的 `Esc` 语义，
-而且**不需要**把 DOM 挂到组件树之外。
+**单条删除确认框（来自侧栏菜单）** —— 由官方 `contextMenus` 数据贡献触发。浮层是
+**原生 `<dialog>` + `showModal()`** 驱动，进入浏览器 **top layer**，能盖在打开它的设置面板之上；
+具备焦点管理与 busy 时不响应 `Esc` 的保护。点击遮罩**故意不关闭**（关闭路径为显式「取消」、右上角关闭按钮或 `Esc`）。
 
-**批量面板（挂在设置页）** —— 搜索、项目 / 状态 / 会话类型 / 归档四组筛选、排序、分页，
-以及逐行状态徽标。上面截图里的徽标（`空闲` / `运行中` / `子代理` / `已归档`）来自真实渲染输出：
-`运行中` 的行不可勾选。
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/confirm.png" alt="单条删除确认框：永久删除警告、会话 id，以及「取消」/「永久删除」按钮" width="520" />
+</p>
 
-> 两张截图都由 `scripts/render-shot.mjs` 从**真实组件树 + 真实 CSS** 生成，
-> 再用无头 Edge 栅格化 —— 不是手画的示意图；但也**不是**在运行中的 GUI 里拍的照片，
-> 详见下面的[已知限制](#已知限制)。
+**批量删除确认框** —— 勾选多行后一次性作为**一个** `POST /delete` 请求（`sessionIds`）提交。
+弹窗明确提示：批次已在服务端开始执行，关闭窗口或断开连接不会中止服务端批次；不伪造「正在处理第几条」的假进度。
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/bulk-confirm.png" alt="勾选 3 条会话后的批量删除确认框" width="520" />
+</p>
+
+**删除结果框** —— 展示官方删除结果的真实数字：已删除会话数（含级联后代）、经官方存储域清理的投影缓存条目数，
+以及审计日志落盘路径（若审计写入失败则直接标红提示原因）。
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/result.png" alt="删除结果框：已删除会话数、已清理投影缓存条目与审计路径" width="520" />
+</p>
+
+> 四张截图都由 `scripts/render-shot.mjs` 从**真实组件树 + 真实 CSS** 生成（真实调用 `contextMenus` 回调、
+> 勾选行复选框与「永久删除」按钮走完整组件流程），再用无头 Edge 栅格化 —— 不是手画的示意图；
+> 但也**不是**在运行中的 GUI 里拍的照片，详见下面的[已知限制](#已知限制)。
 
 ## 快速开始
 
@@ -100,15 +116,15 @@ dsh plugin --profile web add dsh-dialogue-cleanup
   `lib/service.js`。磁盘删除与路径约束在 `lib/artifacts.js`，审计在 `lib/audit.js`。
 - **客户端半（浏览器）** —— `client.js`，单文件 bundle，经
   `window.__ModuleLoader__.load({ id, factory })` 注册，**除 `require("react")` 外零依赖**。
-- **两个入口都是官方 slot，都不碰 DOM：**
-  - `ctx.contextMenus.register`（`id: "session.dialogue-cleanup.delete"`、`target: "session"`、`order: 700`、 `afterContent: true`、`separatorBefore: true`、`danger: true`） → 单条删除动作项，排在官方归档项（`order: 600`、`afterContent`）之后，打开确认弹窗。
+- **入口使用官方扩展点与数据贡献，不手搓宿主 DOM：**
+  - `ctx.contextMenus.register`（`id: "session.dialogue-cleanup.delete"`、`target: "session"`、`order: 700`、 `afterContent: true`、`separatorBefore: true`、`danger: true`） → 向官方会话菜单贡献动作项，排在官方归档项（`order: 600`、`afterContent`）之后；其 `run` 回调打开确认弹窗。`contextMenus` 在客户端 `inject` 中硬依赖。
   - `settings.section`（`id: dialogue-cleanup`，`order: 25`，排在官方
     `account(-10) / general(0) / models(10) / plugins(15) / agent-presets(20)` 之后）
     → 入口**和**面板。一个注册项 = 设置里的一页，内容渲染在设置面板的**内容列**里。
 - **面板因此不需要 `layout` 服务**，也不往 `main` / `sidebar` 抢位置 ——
   少一个可选依赖、少一处降级分支。
-- **样式表跟着组件走。** 菜单项把 `<style>` 渲染在**自己的树里**
-  （这就是本项目自查发现的 H1：那一行原本完全没样式，因为样式表只在设置页路径上注入过）。
+- **弹窗挂在 `shell.overlay`，样式表跟着组件走。** 确认框 / 结果框注册在 `ctx.slots.inject("shell.overlay", ...)`，
+  并把 `<style>` 渲染在**自己的树里**，因此不依赖设置页是否处于打开状态。
 
 ### 删除流程（官方 workspaceRegistry.deleteSession 协议）
 
@@ -117,7 +133,7 @@ dsh plugin --profile web add dsh-dialogue-cleanup
 
 1. **本地安全阀（可选）** —— `requireIdleSession: true`（默认）时先拒绝运行中的会话（409 `refused`）；关闭后交给官方释放机制。
 2. **官方删除协议** —— 依次执行：根会话存在性检查、`WorkspaceSessionDeleteOriginError` 子代理谱系保护、`sessionPersistence.capabilities().delete` 后端能力检查、收集子代理/侧边对话后代、广播 `workspace/session-stop` 并等待释放（超时抛 `WorkspaceSessionReleaseTimeoutError`）、通过 `reserveDeletion` 获取跨进程写锁（被其他进程占用抛 `SessionAlreadyOwnedError`）、先删后代再删根、只把确认消失的 ID 从注册表与工作区归属中抹掉、广播 `workspace/session-deleted`。
-3. **补删派生投影缓存** —— 官方删除不保证立即清理 `session_projcache` 下的 `.json` 文件，插件用带路径/符号链接守卫的函数补删缓存（不碰主会话历史目录）。
+3. **补删派生投影缓存** —— 借用宿主已打开的官方存储域 `storageDomain.get('session_projcache').table('sessions')` 对全部确认删除的 `deletedIds`（含级联后代）调 `deleteMany`，同时清掉内存表行与磁盘 JSON 文件（绝不 `open`/`close` 宿主域）。仅当域表不可用时才回退到带路径/符号链接与对偶拼写守卫的文件补删（同样覆盖全部 `deletedIds`）。批量删除在整批循环结束后把全部 `deletedIds` 去重汇总，统一清理一次缓存。
 4. **写审计日志** —— `<DSH_HOME>/logs/dialogue-cleanup.jsonl`。
 
 **错误映射**：官方错误类会映射为明确 HTTP 状态码与业务码：`origin-refused`（409）、`unsupported-backend`（409）、`release-timeout`（409）、`session-owned`（409）、`delete-failed`（500）；会话不存在映射为幂等 `noop`（`nothingDeleted: true`）。插件绝不向 `api-session/removed` 手动发事件来隐藏侧栏行——侧栏行只随官方会话生命周期事件移除。
@@ -126,7 +142,7 @@ dsh plugin --profile web add dsh-dialogue-cleanup
 
 #### 删除是不可逆的
 
-没有回收站、没有撤销。确认框里明说这一点，并且只有两条关闭路径（显式「取消」或 `Esc`）。
+没有回收站、没有撤销。确认框里明说这一点；点击遮罩不会关闭，删除执行中（busy）`Esc` 与取消按钮被禁用。
 `运行中` 的行不可勾选 —— 宿主会拒的，界面根本不给选。
 
 ### 批量删除部分失败时怎么重试
@@ -137,15 +153,17 @@ dsh plugin --profile web add dsh-dialogue-cleanup
 |---|---|
 | `requested` / `duplicates` / `total` | 你提交了几条 / 其中重复几条 / 实际处理几条（重复 id 已去重） |
 | `ok` / `fail` | 成功 / 失败条数 |
-| `complete` / `degraded` / `noop` | 完整成功 / 成功但有降级 / 什么都没删到 |
-| `allComplete` | 整批全绿才为 `true`；任一子项有降级即 `false` |
-| `outcomes[]` | 逐条：`outcome`（`deleted`/`noop`/`refused`/`blocked`/`failed`）+ `retryable` |
-| `retry[]` | **只含需要重试的 id**（失败、降级或运行中被拒的），已完整成功的不在内 |
+| `complete` / `degraded` / `noop` / `partial` | **数量（非布尔值）**：完整成功数 / 成功但有降级数 / 什么都没删到数（`partial` 是 `degraded` 的兼容别名） |
+| `allComplete` | 布尔值：整批全部完整成功（无降级、无失败、无 noop）才为 `true` |
+| `deletedCount` / `cacheFiles` | 整批确认删除的会话总数（含后代） / 整批统一清理的投影缓存条数 |
+| `outcomes[]` | 逐条：`outcome`（`deleted`/`noop`/`refused`/`blocked`/`failed`）、`complete`、`retryable`、`error` |
+| `retry[]` | **只含值得重试的 id**；已完整删除、`noop`、`origin-refused`（父会话未删）、`unsupported-backend`、`cleanup-unavailable` 均不在内 |
 | `degradations[]` | 逐条降级明细（`sessionId` + `step` + `reason`） |
 
 **重试方法**：把 `retry` 数组原样作为下一次 `sessionIds` 提交即可 ——
 不要重跑整批，那样会把已完整成功的条目再做一次无意义的操作。
-`refused` 的条目要先在界面上关掉那个会话（或等它跑完）再重试；
+因运行中被拒（`refused` 且非 `origin-refused`）的条目要先停止那个会话再重试；
+`origin-refused` 需要**先删除其父会话**（或连同父会话一起删）才解除子代理谱系限制；
 `noop` 的条目**不需要**重试（它本来就不存在）。
 
 ## HTTP 契约
@@ -153,7 +171,7 @@ dsh plugin --profile web add dsh-dialogue-cleanup
 | 方法 | 路径 | 用途 |
 |---|---|---|
 | `POST` | `/api-ext/dialogue-cleanup/delete` | `{ "sessionId": "..." }` 删一条；`{ "sessionIds": [...] }` 批量删（宿主逐条走同一个 `deleteSession`，返回逐条结果） |
-| `POST`/`GET` | `/api-ext/dialogue-cleanup/list` | 会话行，带 `deletable` / `blockedReason` / `classification` / `titleState`（`POST` 传 JSON 筛选体，支持 `query`/`project`/`archived`/`blank`/`kind`/`page`/`pageSize`/`sort`） |
+| `POST`/`GET` | `/api-ext/dialogue-cleanup/list` | 会话行，带 `deletable` / `blockedReason` / `classification` / `titleState`（`POST` 传 JSON 筛选体，支持 `query`/`project`/`running`/`archived`/`blank`/`kind`/`page`/`pageSize`/`sort`） |
 | `GET` | `/api-ext/dialogue-cleanup/status` | 能力、配置、运行时路径 |
 
 信封：`{ ok: true, value }` / `{ ok: false, error: { code, message, hint? } }`。
@@ -195,9 +213,9 @@ DSH 0.3 的 `dsh-client-modules` 每次激活都会按 Schemastery 节点（`typ
 | `confirmInUi` | `true` | UI 确认（宿主不信任它） |
 | `titleCacheTtlMs` | `300000` | 标题折叠缓存 TTL；`0` 关闭 |
 | `titleFetchConcurrency` | `8` | 折叠标题时的分片并发 |
-| `titleLimit` | `100` | 每页最多为多少行折叠标题；`0` 完全跳过标题读取 |
-| `titleSearchLimit` | `40` | 搜索时**单独**的标题预算（与 `titleLimit` 独立）；预算外如实计入 `titles.truncated` |
-| `runningProbeTtlMs` | `1000` | 运行态快照复用的时长。把批量删除从「O(N) 次全量清单调用」变成 O(1)；`0` 则逐条重探。 |
+| `titleLimit` | `100` | 每页为未命中/过期行读盘取标题的预算；已缓存标题仍零 IO 填入（`0` 只停新读取，缓存标题照常显示） |
+| `titleSearchLimit` | `40` | 搜索时**单独**的标题读盘预算（与 `titleLimit` 独立，不受 `titleLimit: 0` 关闭影响）；预算外未缓存行如实计入 `titles.truncated` 并显示在底部统计里 |
+| `runningProbeTtlMs` | `1000` | 列表筛选运行态快照的 TTL。删除路径**不吃陈旧 TTL 缓存**：单条删除每次新鲜探测，批量删除共享批前刚取的一份新鲜快照；`0` 则连批内也逐条强制重探。 |
 | `auditMaxBytes` | `4194304` | 审计文件轮转阈值（4 MiB）。超过就把当前文件改名为 `.1`，旧的依次后推；`0` = 不轮转 |
 | `auditRotateKeep` | `3` | 轮转保留的历史份数（不含当前文件）。超出该份数的最旧一份会被删除 |
 
@@ -228,7 +246,8 @@ DSH 0.3 的 `dsh-client-modules` 每次激活都会按 Schemastery 节点（`typ
 - **依赖官方删除协议与宿主版本下限。** 必须存在 `workspaceRegistry.deleteSession`（声明 `engines.dsh` 为 `>=0.4.0-0 <0.5.0-0`）。若宿主缺失该服务，插件返回 `cleanup-unavailable` 明确拒绝，绝不退回操作私有 store 或手工删除目录。
 - **运行中会话的默认安全阀。** `requireIdleSession` 默认开启，运行中的会话先被拒；关掉后由官方 `workspace/session-stop` 负责停止代理、定时任务（`dsh-schedule`）与后台任务（`dsh-jobs`）。跨进程写锁由官方 `sessionPersistence.reserveDeletion` 预留；若其他进程（如另一 CLI）正持有写锁，官方会抛 `SessionAlreadyOwnedError` 并在任何状态改动前拒绝。
 - **持久化后端限制。** SQLite 等不支持删除的持久化后端（`capabilities().delete === false`）会返回 `unsupported-backend`（409）而非假成功。
-- **投影缓存补删的守卫。** 插件仅对派生的 `session_projcache/sessions/<id>.json` 做补充清理；对偶 `session-` 拼写只有在确认不属于其它真实会话时才处理。
+- **投影缓存补删的守卫。** 域表模式下 `deleteMany` 只删确认的 `deletedIds` 以及「域表中确实存在、且不属于其它持久化会话」的对偶 `session-` 拼写；回退文件模式下若会话语料不可读（守卫不可用），一律不碰对偶拼写。符号链接与越界真实路径一律不删。
+- **删除路径不吃陈旧运行态缓存。** 单条删除实时探测运行态，批量删除用批前刚取的快照；设 `runningProbeTtlMs: 0` 则每条都重新探测。
 - **截图是真实渲染输出，不是在跑着的 GUI 里拍的照片。** 它们来自真实组件树 + 真实 CSS，
   无头栅格化；主题令牌固定为浅色，行数据是演示用的假会话。
   面板在真实主题下的样子，本仓库没有拍过。
@@ -245,7 +264,7 @@ node scripts/run-tests.mjs
 # 只跑发布门禁（不改版本、不打包、不发布）
 pwsh -File scripts/release.ps1 -LocalOnly
 
-# 用真实组件树重新生成两张文档截图
+# 用真实组件树重新生成四张文档截图
 node scripts/render-shot.mjs
 ```
 
@@ -254,7 +273,7 @@ node scripts/render-shot.mjs
 > `Could not find '.../test/**/*.test.mjs'`。`scripts/run-tests.mjs` 由 Node 自己枚举
 > `test/*.test.mjs` 再交给 `node --test`，三个版本、两个平台行为一致（CI 已覆盖）。
 
-当前共 **284 条测试 / 20 个文件**（无文件符号链接权限的环境下个别平台相关用例允许 `t.skip`；CI 以 `MIN_TESTS=280` / `MIN_TEST_FILES=20` 为下限守门）：
+当前共 **296 条测试 / 21 个文件**（无文件符号链接权限的环境下个别平台相关用例允许 `t.skip`；CI 以 `MIN_TESTS=290` / `MIN_TEST_FILES=20` 为下限守门）：
 
 | 套件 | 覆盖 |
 |---|---|
@@ -275,6 +294,7 @@ node scripts/render-shot.mjs
 | `ps-script.test.mjs` | Windows PowerShell 5.1 的 BOM / 编码坑 |
 | `project-identity.test.mjs` | 一行的项目身份是**同一个字段**：显示、筛选、下拉选项全部由它派生（有 cwd 用 cwd，否则退回 workspace 路径）；大小写/分隔符变体合并成一个选项 |
 | `transaction-boundary.test.mjs` | 删除与并发的交界：标题读取在途、批量里一条被拒 + 一条非法 id、审计在途/失败、投影缓存三态（正常 / 符号链接 fail-closed / 根路径异常） |
+| `regression-audit-round2.test.mjs` | **第二轮审计与缓存/标题护栏**：无 `unref` 句柄下读体超时仍触发、域表 `deleteMany` 覆盖全部 `deletedIds` 并在批量后合并一次清理、`noop` 挂回审计回执、缓存先行标题预算与 `titleLimit: 0` 独立搜索预算、`runningProbeTtlMs: 0` 严格重探、在途请求 Promise 合并（不驻留陈旧列表快照）、owner Peer fail-closed 校验与不可重试错误排除 |
 | `title-async-prototype.test.mjs` | **原型，不是生产路径**：`docs/archive/TITLE-ASYNC-DESIGN.md` 的参考合并状态机，对「可控闸门」的假宿主验证（首屏不阻塞、不卡 pending、旧 token 被拒、已删行不复活、`empty` ≠ `unreadable`） |
 | `classification.test.mjs` | 会话**分类三态**：只出现在摘要链路上的行必须回成 `unknown`，绝不能再算主会话；证据只累加不相减（字段缺失不是反证）；另有一条 handler 级用例钉住 `GET /list?kind=unknown` 穿透 HTTP 白名单 |
 | `host-client-modules-compat.test.mjs` | `Config` 必须是原生 Schemastery 节点：复刻 `dsh-client-modules` 的 `topFields` / `hasSyncedFields` 与 `dsh-settings` 的 `new Schema(toJSON())` 往返，并保留「旧式手写 schema 仍会抛 `object schema has no dict`」的负向对照 |
@@ -300,17 +320,17 @@ node scripts/render-shot.mjs
 |---|---|
 | `lib/index.js` | `apply(ctx, config)` —— 组装并注册宿主路由 |
 | `lib/service.js` | `deleteSession` —— 唯一的删除实现 |
-| `lib/artifacts.js` | 磁盘删除 + 路径约束 |
+| `lib/artifacts.js` | 投影缓存回退清理守卫 + 路径/符号链接约束 |
 | `lib/http.js` | 同源检查、请求体上限、状态码 |
 | `lib/config.js` | `Config` schema 与默认值 |
 | `lib/audit.js` | JSONL 审计 |
-| `client.js` | Web 客户端半：slot 注册（菜单项 + 确认框 + 设置页 section） |
+| `client.js` | Web 客户端半：`contextMenus` 菜单贡献 + `shell.overlay` 确认/结果弹窗 + `settings.section` 设置页 |
 | `cordis.patch.yml` | 插入宿主半，`inject: [webServer]` |
 | `.github/workflows/` | `pack-release.yml`（标签 → 门禁 → 打包 → GitHub Release）与 `publish-npm.yml`（**唯一**的 npm 发布实现，由同一次标签推送并列触发，不经 `workflow_call` 复用） |
 | `docs/RELEASING.md` | 版本号规则与发布链路 |
 | `scripts/release.ps1` | 版本递增 + 门禁（+ CI 打包发布） |
 | `scripts/render-shot.mjs` | 重新生成文档截图 |
-| `test/` | 284 条回归测试 |
+| `test/` | 296 条回归测试 |
 | `VERIFICATION.md` | 完整验收报告 |
 
 ## 关于上游
