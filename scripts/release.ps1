@@ -593,6 +593,14 @@ if (-not $LocalOnly -and $version -ne $current) {
   $updated = $raw -replace '"version"\s*:\s*"[^"]+"', ('"version": "' + $version + '"')
   [System.IO.File]::WriteAllText($manifestPath, $updated, [System.Text.UTF8Encoding]::new($false))
   Ok "package.json version → $version"
+  # package-lock.json 的根版本必须跟着同步，否则本地 npm install 会产出无关 diff。
+  $lockPath = Join-Path $root 'package-lock.json'
+  if (Test-Path -LiteralPath $lockPath) {
+    $lockRaw = Get-Content $lockPath -Raw -Encoding UTF8
+    $lockUpdated = $lockRaw -replace '"version"\s*:\s*"[^"]+"', ('"version": "' + $version + '"')
+    [System.IO.File]::WriteAllText($lockPath, $lockUpdated, [System.Text.UTF8Encoding]::new($false))
+    Ok "package-lock.json version → $version"
+  }
 }
 if ($LocalOnly) {
   Write-Host ''
@@ -605,7 +613,7 @@ Step '4/5 提交并打标签'
 Push-Location $root
 try {
   # 【适配】版本文件在根，不是 plugin-market/package.json。
-  & git add package.json
+  & git add package.json package-lock.json
   $staged = @(& git diff --cached --name-only | Where-Object { $_ })
   if ($staged.Count -gt 0) {
     & git commit -q -m "chore(release): v$version"

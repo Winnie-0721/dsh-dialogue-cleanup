@@ -1713,9 +1713,11 @@ window.__ModuleLoader__.load({
         // 侧栏于是真的少一行。实测证实之前缺的就是这一步：持久化数据早已清干净
         // （全盘扫描 sessions / projcache / storages 对该 id 全部零命中）。
         // 通知没发成功时如实说明，不假装已同步。
-        if (v.announced === true) {
+        if (Array.isArray(v.deletedIds) && v.deletedIds.length > 1) {
+          rows.push(h("li", { key: "deletedIds" }, `${v.deletedIds.length} 个会话（含子代理/侧边对话后代）已删除`));
+        } else if (v.announced === true) {
           rows.push(h("li", { key: "announced" }, t("done.announced")));
-        } else if (v.announced === false) {
+        } else if (v.announced === false && v.announceReason === "emit-threw") {
           rows.push(h("li", { key: "announceOff" }, t("done.announceOff")));
         }
         rows.push(h("li", { key: "ws" }, t("done.workspaces", { count: v.workspaces ?? 0 })));

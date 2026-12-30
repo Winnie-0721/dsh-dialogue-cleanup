@@ -1,5 +1,15 @@
 # 变更记录
 
+## 未发布（审计整改，待发版时确定版本号）
+
+本次整改落实《dsh-dialogue-cleanup 插件审计与改进报告》中的 Phase 1 与 Phase 2 项（未改 package.json 版本号）：
+
+- **P0 删除主链路迁移**：删除统一调用官方 `workspaceRegistry.deleteSession(sessionId)`（级联删除子代理与侧边对话后代、派发 `workspace/session-stop`、预留跨进程写锁、检查 `capabilities().delete`）。移除手动摘私有 live store、手动 unpin/unarchive/detachSession、手工 `rm` 会话历史目录以及手动广播 `api-session/removed`；宿主缺少官方协议时如实返回 `cleanup-unavailable`，不留私有 store 降级路径。返回值按 `deletedIds.includes(sessionId)` 判断（空数组不报成功）；会话不存在映射为幂等 `noop`；官方错误类映射为 `origin-refused` / `unsupported-backend` / `release-timeout` / `session-owned` / `delete-failed`。
+- **P1 HTTP 权限与契约**：三条 HTTP 路由强制校验 owner Peer（`peer.principal.kind === "owner"`，非 owner 返回 403 `forbidden`）；`POST /list` 真正解析 JSON 请求体；`readJsonBody` 超限/超时不再 `req.destroy()`，改为排空输入并正常返回 JSON 400（不再导致客户端 `ECONNRESET`）；`checkOrigin` 补充协议 scheme 一致性校验；新增 `test/http-integration.test.mjs` 用真实 `node:http` 服务做端到端验证。
+- **P1 包清单与兼容声明**：声明 `engines.dsh: ">=0.4.0-0 <0.5.0-0"`（本机 0.4.1-alpha.1 实测）；删除 `dsh.client.immediately` 和无效的 `package.json` 顶层 `meta`；删除无效的 `stopIdleAgent` 与 `announceRemoval` 配置键；Config Standard Schema 校验现在会拒绝未知配置键（拼写错误响亮失败）；归档集合优先读公开 getter `workspaceRegistry.archivedSessionIds`。
+- **顺带修出的真实缺陷**：修复 `deleteSession` 单飞锁在 `try` 同步返回时 `finally` 先于 `inFlight.set` 执行、导致失败条目永久残留在单飞表中的问题（改为 `task.then` 清理）。
+- **P2 工程门禁与 Windows 测试**：`release.ps1` 同步更新 `package-lock.json` 版本号并一并提交（脚本 UTF-8 BOM 保留）；CI `MIN_TESTS` 提至 280、`MIN_TEST_FILES` 提至 20，Node 矩阵更新为 22 / 24；`publish-npm.yml` 增加同文件 `gate` job（测试 + ref/version 一致性），`publish` 依赖 `needs: gate`；投影缓存文件符号链接测试在无权限环境优雅跳过、目录 junction 测试改用 Windows 无需特权的 junction；更新中英文 README、详情页 DETAIL 文档与相关测试以匹配官方删除协议。
+
 ## 1.2.1
 
 ### 修复：`Config` 不是原生 Schemastery 节点，启用插件即让 Host 崩溃

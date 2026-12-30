@@ -1,7 +1,7 @@
 {
   "name": "dsh-dialogue-cleanup",
   "version": "1.2.1",
-  "description": "Delete DeepSeek Harness sessions from the running Web runtime: detach the live store entry, drop workspace records, and remove the on-disk artifacts. Host half plus a web client half in one package.",
+  "description": "Delete DeepSeek Harness sessions from the running Web runtime using the official workspaceRegistry.deleteSession protocol, with single and bulk UI. Host half plus a web client half in one package.",
   "keywords": [
     "deepseek",
     "harness",
@@ -24,10 +24,6 @@
   },
   "type": "module",
   "main": "lib/index.js",
-  "meta": {
-    "title": "Dialogue Cleanup",
-    "description": "Delete a session from the running Web UI: live store, workspace records, and on-disk artifacts."
-  },
   "icon": "./icon.svg",
   "exports": {
     ".": "./lib/index.js",
@@ -36,7 +32,8 @@
     "./locale/*.json": "./locale/*.json"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=20.0.0",
+    "dsh": ">=0.4.0-0 <0.5.0-0"
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "^3.20.0"
@@ -52,7 +49,6 @@
     },
     "client": {
       "platform": "web",
-      "immediately": true,
       "inject": [
         "@deepseek-ai/dsh-client-ui-workspace",
         "@deepseek-ai/dsh-client-locale"

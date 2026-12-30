@@ -9,10 +9,8 @@ name: CI
 #   · 这里也不会出现任何发布命令 —— 发布只有 publish-npm.yml 一个实现。
 #
 # 【本文件最重要的一步：断言测试条数】
-#   package.json / README 声明的运行方式是 `node --test "test/**/*.test.mjs"`。
-#   那层 glob 由 **node 自己**展开（shell 只负责把引号原样传过去）。一旦某一层
-#   把引号吃掉、或 node 版本不支持该 glob，实验证明会直接 **Could not find**，
-#   而「跑了 0 条还退出 0」这类静默漏跑也真实存在。所以 CI 解析 `# tests N`
+#   测试由 scripts/run-tests.mjs 枚举 test/*.test.mjs 后交给 node --test 执行。
+#   一旦出现 glob 不兼容或静默漏跑，「跑了 0 条还退出 0」就可能是假绿。所以 CI 解析 TAP 的 `# tests N`
 #   并要求 N ≥ MIN_TESTS，把「没跑」变成看得见的红，而不是绿着的假象。
 on:
   push:
@@ -26,9 +24,9 @@ permissions:
 
 env:
   # 下限写在这里：新增测试只会让 N 变大，不会误报；调低它等于关掉这道闸门。
-  MIN_TESTS: "200"
-  # 今天仓库里有 19 个 test/*.test.mjs。低于这个数说明文件被删了或被忽略规则挡住。
-  MIN_TEST_FILES: "8"
+  MIN_TESTS: "280"
+  # 当前仓库有 20 个 test/*.test.mjs（新增 http-integration.test.mjs 后）。低于这个数说明文件被删了。
+  MIN_TEST_FILES: "20"
 
 jobs:
   test:
@@ -39,7 +37,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        node: ['20', '22']
+        node: ['22', '24']
     defaults:
       run:
         # 两个平台跑同一份步骤文本；windows-latest 自带 git bash。

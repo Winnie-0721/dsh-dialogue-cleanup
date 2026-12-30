@@ -8,7 +8,7 @@
   <a href="https://github.com/Winnie-0721/dsh-dialogue-cleanup/releases/latest"><img alt="GitHub release" src="https://img.shields.io/github/v/release/Winnie-0721/dsh-dialogue-cleanup" /></a>
   <a href="https://github.com/Winnie-0721/dsh-dialogue-cleanup/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Winnie-0721/dsh-dialogue-cleanup" /></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg" /></a>
-  <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="DeepSeek Harness 0.2.0-rc.2" src="https://img.shields.io/badge/DeepSeek%20Harness-0.2.0--rc.2-blue" /></a>
+  <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="DeepSeek Harness >=0.4.0-0 <0.5.0-0" src="https://img.shields.io/badge/DeepSeek%20Harness-%3E%3D0.4.0--0%20%3C0.5.0--0-blue" /></a>
 </p>
 
 <p align="center"><strong>Delete DeepSeek Harness sessions from the running Web GUI — without restarting, without leaving the window.</strong></p>
@@ -61,9 +61,9 @@ positioning made concrete:
 - **Subagent rows are labelled.** The official sidebar hides `origin: 'subagent'` rows entirely, so
   whenever those rows do appear (kind = subagent / all) each one is explicitly badged — a subagent
   session must never look like an ordinary conversation.
-- **It says what it actually did.** The result line reports ok / failed / degraded / directories
-  removed, and each failure keeps its own reason verbatim. When the live store entry cannot be
-  detached, the plugin reports `detached: false` rather than claiming success.
+- **It says what it actually did.** The result line reports ok / failed / degraded and the confirmed
+  `deletedIds` set (including descendants). Failures from the official deletion protocol keep their
+  own reason verbatim.
 - **Errors are semantically truthful.** Unlike the upstream package (which always answered `200`),
   this one uses real status codes: 400 / 403 / 404 / 405 / 409 / 429 / 500.
 
@@ -98,15 +98,14 @@ dsh plugin --profile web add dsh-dialogue-cleanup
 ```
 
 1. **Single delete** — hover a session row in the sidebar, open the `...` menu and pick
-   **Delete session** (registered at `order: 500`, right after the shipped Archive entry at 400).
-   A themed confirmation appears; confirming removes the live entry, the workspace records, the
-   registry leftovers and the on-disk artifacts.
+   **Delete this session**. Confirming calls the official `workspaceRegistry.deleteSession` protocol
+   to delete the session together with its subagent and side-conversation descendants.
 2. **Bulk delete** — open **Settings → Dialogue Cleanup**. Tick rows (or *Select all deletable*),
    then delete them in one request.
 3. Host-side changes need a **restart** of the DSH process; client-side changes do not (see the table
    in [docs/RELEASING.md](docs/RELEASING.md)).
 
-> Compatible with DSH **0.2.0-rc.2**. The npm package and the GitHub Release are published together;
+> Compatible with DSH **>=0.4.0-0 <0.5.0-0** (verified on **0.4.1-alpha.1**; requires `workspaceRegistry.deleteSession`). The npm package and the GitHub Release are published together;
 > versioning rules and the release chain live in [docs/RELEASING.md](docs/RELEASING.md).
 
 ## How it works
@@ -120,7 +119,7 @@ One npm package carries both halves, installed into the host per the official pl
 - **Client half (browser)** — `client.js`, a single-file bundle registered through
   `window.__ModuleLoader__.load({ id, factory })`, with **zero dependencies beyond `require("react")`**.
 - **Both entry points are official slots; neither touches the DOM:**
-  - `sidebar.workspaces.session.menu.item` at `order: 500` → the single-delete row.
+  - `sidebar.workspaces.session.menu.item` at `order: 500` → the single-delete row (in DSH 0.4.x built-in menu actions are data contributions via `contextMenus`, so legacy third-party React Slot items render before the shipped Archive item; `order: 500` orders them only against other Slot items).
   - `settings.section` (`id: dialogue-cleanup`, `order: 25`, after the shipped
     `account(-10) / general(0) / models(10) / plugins(15) / agent-presets(20)`) → entry **and** panel.
     One registration is one Settings page, whose content renders in the panel's content column.
@@ -130,22 +129,27 @@ One npm package carries both halves, installed into the host per the official pl
   itself (finding H1 of the project's own audit: the row was rendering unstyled because the
   stylesheet was only injected on the settings path).
 
-### The deletion sequence
+### The deletion sequence (official `workspaceRegistry.deleteSession`)
 
-1. **Refuse a running session** — 409 `refused`.
-2. **Detach the live store entry** — otherwise the deleted row survives as a ghost.
-3. **Drop workspace records** — counting only workspaces that actually detached.
-4. **Clear registry leftovers** — pin / archive records, via the public idempotent API.
-5. **Remove on-disk artifacts** — `<DSH_HOME>/sessions/<project>/<sessionId>`, plus the derived
-   projection cache.
-6. **Write an audit line** — `<DSH_HOME>/logs/dialogue-cleanup.jsonl`.
+The plugin no longer detaches private live-store entries, runs `rm` on session history directories, or
+fakes `api-session/removed` broadcasts. Deletion delegates to the Host's public
+`workspaceRegistry.deleteSession(sessionId)`:
+
+1. **Optional local safety valve** — with `requireIdleSession: true` (default), running sessions are refused first (409 `refused`); turn it off to let the official release mechanism stop them.
+2. **Official deletion protocol** — checks the root and subagent lineage (`WorkspaceSessionDeleteOriginError`) and persistence capability (`WorkspaceSessionDeleteUnsupportedError`); collects subagent/side-conversation descendants; dispatches `workspace/session-stop` (stopping agents, schedule tasks and jobs, with `WorkspaceSessionReleaseTimeoutError` on timeout); reserves cross-process write locks via `reserveDeletion` (`SessionAlreadyOwnedError` if held by another process); deletes descendants before the root; removes only confirmed-gone IDs from registry/workspace state; and emits `workspace/session-deleted`.
+3. **Projection-cache cleanup** — removes leftover derived `session_projcache` files with symlink/path guards (never the main session history directory).
+4. **Write an audit line** — `<DSH_HOME>/logs/dialogue-cleanup.jsonl`.
+
+**Error mapping**: official error classes map to `origin-refused` (409), `unsupported-backend` (409), `release-timeout` (409), `session-owned` (409), `delete-failed` (500); an unknown session maps to an idempotent `noop` (`nothingDeleted: true`). The plugin never emits `api-session/removed` manually to hide sidebar rows — rows disappear via official session lifecycle events.
+
+**Permissions & origin**: all three routes (`delete`, `list`, `status`) require `peer.principal.kind === 'owner'` in addition to origin checks (non-owner gets 403 `forbidden`), and `POST /list` parses its JSON body.
 
 ## HTTP contract
 
 | Method | Path | Purpose |
 |---|---|---|
 | `POST` | `/api-ext/dialogue-cleanup/delete` | `{ "sessionId": "..." }` → delete one; `{ "sessionIds": [...] }` → delete many (the Host runs the same `deleteSession` per id and returns a per-id result) |
-| `POST`/`GET` | `/api-ext/dialogue-cleanup/list` | session rows with `deletable` / `blockedReason` / `classification` / `titleState` |
+| `POST`/`GET` | `/api-ext/dialogue-cleanup/list` | session rows with `deletable` / `blockedReason` / `classification` / `titleState` (`POST` accepts a JSON filter body) |
 | `GET` | `/api-ext/dialogue-cleanup/status` | capabilities, config, runtime paths |
 
 Envelope: `{ ok: true, value }` / `{ ok: false, error: { code, message, hint? } }`.
@@ -183,13 +187,11 @@ with `client-modules: object schema has no dict`. All fields are plain (non-vola
 | `auditMaxBytes` | `4194304` | audit rotation threshold (4 MiB); `0` disables rotation |
 | `auditRotateKeep` | `3` | rotated files kept (excluding the current one) |
 | `rateLimitPerMinute` | `60` | per-minute delete **request** budget (a batch counts once); `0` disables |
-| `requireIdleSession` | `true` | safety valve for the running-session refusal |
-| `stopIdleAgent` | `false` | see the honest-degradation note below |
+| `requireIdleSession` | `true` | safety valve refusing running sessions first; turn off to let the official protocol stop/release them |
 | `matchAlternateIdSpelling` | `true` | probe the other `session-` spelling, guarded |
 | `removeProjectionCache` | `true` | also drop the derived projection cache |
-| `clearRegistryRecords` | `true` | unpin / unarchive leftovers |
+| `clearRegistryRecords` | `true` | legacy compatibility flag (official `deleteSession` clears pin / archive records itself) |
 | `confirmInUi` | `true` | UI confirmation (the Host does not trust it) |
-| `announceRemoval` | `true` | emit `session.removed` after deletion so other views drop the row |
 | `titleCacheTtlMs` | `300000` | title-fold cache TTL; `0` disables |
 | `titleFetchConcurrency` | `8` | shard concurrency when folding titles |
 | `titleLimit` | `100` | max rows per page to fold titles for; `0` skips title reading |
@@ -201,21 +203,9 @@ with `client-modules: object schema has no dict`. All fields are plain (non-vola
 These are **measured** against the live runtime and differ from what the upstream package assumes.
 They are reported truthfully rather than papered over:
 
-- **No public stop for an idle agent.** The public `Agent` type is
-  `{ readonly id: SessionId }` — no `status`, no `ctx`. Upstream's `agent.status === "running"` and
-  `agent.ctx.fiber._unload()` therefore cannot be relied on (`_unload` is a Cordis *private* method
-  and is deliberately never called). "Is it running?" comes from the public
-  `sessionController.list()` → `SessionSummary.running`. A session that still has an attached agent
-  and cannot be stopped safely is **refused**, and the UI shows why.
-- **Detaching the live entry is best-effort.** The public `sessions` service exposes
-  create/prepare/enter/announce/flush/get/list/fork — **no** public `detach`. The plugin tries the
-  public method first, then the internal `store` entry, and reports `detached: false` when neither is
-  available instead of claiming success.
-- **Two on-disk id spellings coexist.** Observed in one `<DSH_HOME>`:
-  `...\<uuid>\session.v4.jsonl.zstd` and `...\session-<uuid>\session.v4.jsonl.zstd`. An exact-id join
-  can never delete the prefixed half. This plugin probes the alternate spelling **only** when it can
-  confirm the candidate is not a different live session; with no such evidence it deletes nothing
-  rather than risk a neighbour.
+- **Requires the official deletion protocol.** `engines.dsh` is `>=0.4.0-0 <0.5.0-0` and `workspaceRegistry.deleteSession` must exist. If missing, the plugin refuses with `cleanup-unavailable` instead of touching private stores or deleting directories manually.
+- **Default running-session guard.** `requireIdleSession` defaults to `true`. When turned off, the official `workspace/session-stop` flow stops agents, schedule tasks and jobs. Cross-process write locks are reserved by the official `sessionPersistence.reserveDeletion`; if another process (e.g. another CLI) holds the lock, `SessionAlreadyOwnedError` is thrown before any state changes.
+- **Persistence backend support.** Backends that report `capabilities().delete === false` (such as SQLite with shared history segments) are refused with `unsupported-backend` (409) rather than reporting a false success.
 - **The screenshots are real render output, not a live-GUI photograph.** They come from the actual
   component tree + actual CSS, rasterised headless; the theme tokens are pinned to a light theme and
   the row data is a demo fixture. What the panel looks like inside a running GUI with the real theme

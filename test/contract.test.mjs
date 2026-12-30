@@ -356,9 +356,9 @@ test("resolveConfig：越界数值退回默认，而不是把端点打成不可�
 test("resolveConfig：布尔项拒绝非布尔值，退回 schema 默认而不是静默取反", () => {
   // 字符串 "yes" / 数字 1 是常见误配。静默当成 false 会把安全阀（audit、
   // requireIdleSession）关掉 —— 所以这里退回默认值（audit 默认 true）。
-  const cfg = resolveConfig({ audit: "yes", stopIdleAgent: 1 });
+  const cfg = resolveConfig({ audit: "yes", rateLimitPerMinute: "1" });
   assert.equal(cfg.audit, DEFAULTS.audit, "非法布尔退回默认，而不是静默变 false");
-  assert.equal(cfg.stopIdleAgent, DEFAULTS.stopIdleAgent);
+  assert.equal(cfg.rateLimitPerMinute, DEFAULTS.rateLimitPerMinute);
   assert.equal(resolveConfig({ audit: true }).audit, true);
   assert.equal(resolveConfig({ audit: false }).audit, false);
 });
@@ -457,7 +457,7 @@ test("routes：status 端点返回能力与配置（假 ctx 直接调 handler）
   const body = JSON.parse(res.captured.body);
   assert.equal(body.ok, true);
   assert.equal(body.value.plugin.name, "dialogue-cleanup");
-  assert.equal(body.value.capabilities.removeArtifacts, true);
+  assert.equal(body.value.capabilities.removeArtifacts, false); assert.equal(body.value.capabilities.officialDeleteSession, false);
   assert.equal(body.value.capabilities.publicStopIdleAgent, false, "运行时没有公开停止入口，必须如实上报");
   assert.equal(body.value.config.audit, false);
 });
@@ -557,6 +557,7 @@ test("routes：delete 端点拒绝非 JSON 的 Content-Type", async () => {
 
 test("端到端：running 会话被拒（409 refused），且盘上文件不动", async () => {
   const root = await mkdtemp(join(tmpdir(), "dscc-e2e-"));
+  let officialCalls = 0;
   try {
     const { mkdir, writeFile, readdir } = await import("node:fs/promises");
     await mkdir(join(root, "projA", "s1"), { recursive: true });
@@ -566,6 +567,7 @@ test("端到端：running 会话被拒（409 refused），且盘上文件不动"
     const services = {
       sessionController: { list: async () => ({ items: [{ sessionId: "s1", running: true }] }) },
       agents: { get: () => ({ id: "s1" }) },
+      workspaceRegistry: { deleteSession: async () => { officialCalls += 1; return ["s1"]; } },
     };
     const ctx = {
       logger: { warn() {}, debug() {} },
@@ -579,7 +581,7 @@ test("端到端：running 会话被拒（409 refused），且盘上文件不动"
     const result = await service.deleteSession("s1", { kind: "test" });
     assert.equal(result.ok, false);
     assert.equal(result.error.code, "refused");
-    assert.deepEqual(await readdir(join(root, "projA")), ["s1"], "被拒时不得动磁盘");
+    assert.deepEqual(await readdir(join(root, "projA")), ["s1"], "被拒时不得动磁盘"); assert.equal(officialCalls, 0, "被本地安全阀拒绝时不得调用官方删除");
 
     // 幂等语义：拒绝也要保持一致性，重复调用仍拒绝
     const again = await service.deleteSession("s1", { kind: "test" });
@@ -590,19 +592,15 @@ test("端到端：running 会话被拒（409 refused），且盘上文件不动"
   }
 });
 
-test("端到端：空闲且无 agent 的会话走完删除事务（含审计）", async () => {
+test("端到端：空闲且无 agent 的会话走官方 deleteSession 事务（含审计）", async () => {
   const { createService } = await import("../lib/service.js");
   const recorded = [];
+  const called = [];
   const services = {
     sessionController: { list: async () => ({ items: [] }) },
     agents: { get: () => undefined },
     workspaceRegistry: {
-      list: () => [
-        { sessionIds: ["s1"], detachSession: async () => {} },
-        { sessionIds: ["other"], detachSession: async () => {} },
-      ],
-      unpinSession: async () => {},
-      unarchiveSession: async () => {},
+      deleteSession: async (id) => { called.push(id); return [id, "sub-1"]; },
     },
   };
   const ctx = { logger: { warn() {}, debug() {} }, sessions: undefined, get: (k) => services[k] };
@@ -611,17 +609,9 @@ test("端到端：空闲且无 agent 的会话走完删除事务（含审计）"
 
   const result = await service.deleteSession("s1", { kind: "test" });
   assert.equal(result.ok, true);
-  assert.equal(result.value.sessionId, "s1");
-  assert.equal(result.value.workspaces, 1, "只计数真正 detach 成功的那一个");
-  // 【回归】registryCleared 不再是一个会骗人的数字：公开 API（unpin/unarchive）
-  // 对未知 id 是幂等 no-op，不报告是否真的写入，所以只能给出 attempted/resolved，
-  // changed 固定为 null（未知）。旧实现返回 2，对不存在的会话也报「清了 2 条」。
-  assert.deepEqual(result.value.registryCleared, {
-    attempted: 2,
-    resolved: 2,
-    changed: null,
-    skipped: [],
-  });
+  assert.deepEqual(called, ["s1"]);
+  assert.deepEqual(result.value.deletedIds, ["s1", "sub-1"], "返回值必须包含官方确认删除的后代集合");
+  assert.equal(result.value.runtime.deletionProtocol, "workspaceRegistry.deleteSession");
   assert.equal(result.value.audit.ok, true);
   assert.equal(recorded.length, 1, "成功也必须审计");
   assert.equal(recorded[0].result.ok, true);
@@ -635,6 +625,7 @@ test("幂等单飞：同一 id 的并发请求复用同一个 Promise", async ()
   const services = {
     sessionController: { list: async () => { listCalls += 1; return { items: [] }; } },
     agents: { get: () => undefined },
+    workspaceRegistry: { deleteSession: async (id) => [id] },
   };
   const ctx = { logger: { warn() {}, debug() {} }, get: (k) => services[k] };
   const audit = { record: async () => ({ ok: true, path: null }), enabled: false, path: null };
@@ -1439,6 +1430,12 @@ test("routes：delete 支持 sessionIds 批量，逐条复用同一个 service �
     const services = {
       sessionController: { list: async () => ({ items: [] }) },
       agents: { get: () => undefined },
+      workspaceRegistry: {
+        deleteSession: async (id) => {
+          await rm(join(root, "p", id), { recursive: true, force: true });
+          return [id];
+        },
+      },
     };
     const ctx = {
       logger: { warn() {}, debug() {} },
@@ -1466,7 +1463,7 @@ test("routes：delete 支持 sessionIds 批量，逐条复用同一个 service �
     const bad = body.value.outcomes.find((o) => o.sessionId === "../evil");
     assert.equal(bad.ok, false);
     assert.equal(bad.error.code, "bad-request");
-    assert.deepEqual(await readdir(join(root, "p")), ["s1"], "非法 id 不得删除任何东西");
+    assert.deepEqual(await readdir(join(root, "p")), [], "合法的 s1 已删、非法 ../evil 不得删除其它目录");
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -1519,6 +1516,7 @@ test("routes：批量删除按**请求**计费，一次批量只扣 1 个额度�
     effect: (callback) => callback(),
   };
   // 配额 1：如果还按条数计费，任何批量都会 429。
+  services.workspaceRegistry = { deleteSession: async (id) => [id] };
   apply(ctx, { audit: false, rateLimitPerMinute: 1, matchAlternateIdSpelling: false });
 
   const batchRes = makeRes();
@@ -1673,12 +1671,11 @@ test("routes：status 报告面板能力（layout 缺失时如实说明）", asy
  *   detachLive      —— 能不能摸到内部 store Map；
  *   detachLiveEntry —— 摘除真正依赖的 `entry.detach` 是否存在。
  */
-test("routes：status 的 detachLive 探针区分「store 可达」与「entry.detach 可用」", async () => {
+test("routes：status 的 detachLive 探针反映官方 deleteSession 是否可用（不再探测私有 store）", async () => {
   const { apply } = await import("../lib/index.js");
 
-  const probe = async (sessions) => {
+  const probe = async (services) => {
     const routes = new Map();
-    const services = { sessions, sessionController: { list: async () => ({ items: [] }) } };
     const ctx = {
       logger: { warn() {}, debug() {} },
       get: (k) => services[k],
@@ -1694,29 +1691,11 @@ test("routes：status 的 detachLive 探针区分「store 可达」与「entry.d
     return JSON.parse(res.captured.body).value.capabilities;
   };
 
-  // ① store 里有一个带 detach 的 entry —— 两个都该是 true。
-  const withEntry = await probe({
-    list: () => [],
-    store: new Map([["s1", { detach: () => {} }]]),
-  });
-  assert.equal(withEntry.detachLive, true, "store 可达");
-  assert.equal(withEntry.detachLiveEntry, true, "entry.detach 存在 —— 这才是真能摘");
+  const withOfficial = await probe({ workspaceRegistry: { deleteSession: async (id) => [id] } });
+  assert.equal(withOfficial.officialDeleteSession, true);
+  assert.equal(withOfficial.publicSessionLock, true);
 
-  // ② store 可达但里面没有 entry（或 entry 没有 detach）—— 必须如实报 false，
-  //    不能因为「摸到了 store」就谎称能摘。
-  const noEntry = await probe({ list: () => [], store: new Map() });
-  assert.equal(noEntry.detachLive, true, "store 仍然可达");
-  assert.equal(noEntry.detachLiveEntry, false, "没有可摘的 entry —— 不得谎报");
-
-  // ③ 完全拿不到 sessions —— 两个都 false。
-  const none = await probe(undefined);
-  assert.equal(none.detachLive, false);
-  assert.equal(none.detachLiveEntry, false);
-
-  // ④ store 可达但 entry **没有** detach —— 探针必须如实说 false。
-  //    （这一条专门防「entryDetach 恒为 true」的谎报：裸 entry 只能靠 store.delete 兜底，
-  //     而那条路不走 entry.detach，两者的能力含义不同。）
-  const bareEntry = await probe({ list: () => [], store: new Map([["s1", {}]]) });
-  assert.equal(bareEntry.detachLive, true, "store 仍然可达");
-  assert.equal(bareEntry.detachLiveEntry, false, "entry 没有 detach —— 不得谎报能摘");
+  const withoutOfficial = await probe({ sessions: { store: new Map([["s1", { detach() {} }]]) } });
+  assert.equal(withoutOfficial.officialDeleteSession, false, "仅有私有 store 不能算官方删除能力");
+  assert.equal(withoutOfficial.publicSessionLock, false);
 });

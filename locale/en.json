@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Dialogue Cleanup",
-    "description": "Delete DeepSeek Harness sessions from the running Web UI, one at a time or in bulk: detach the live store entry, clear workspace records and registry leftovers, and remove on-disk artifacts.",
+    "description": "Delete DeepSeek Harness sessions from the running Web UI, one at a time or in bulk, through the official workspaceRegistry.deleteSession protocol: stop attached agents and tasks, remove descendant sessions, respect cross-process write locks, and clean up registry references and projection caches.",
     "detail": "docs/DETAIL.md"
   }
 }

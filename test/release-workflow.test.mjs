@@ -232,3 +232,12 @@ test('发布工作流：包在仓库根 —— 不得给 npm 发布设 working-d
   assert.equal(manifest.name, 'dsh-dialogue-cleanup', '包名应与 workflow 中引用的一致')
   assert.equal(manifest.private, undefined, 'private: true 会阻止发布')
 })
+
+test('发布工作流：publish job 必须先通过同文件 gate 门禁（测试 + tag 一致性）', () => {
+  const publish = liveLines(read('publish-npm.yml'))
+  assert.match(publish, /^ {2}gate:\s*$/m, 'publish-npm.yml 必须在同一文件里定义 gate job（不破坏 OIDC 文件名匹配）')
+  assert.match(publish, /^ {4}needs:\s*gate\s*$/m, 'publish job 必须 needs: gate')
+  assert.match(publish, /npm run check/, 'gate 必须跑语法检查')
+  assert.match(publish, /npm test/, 'gate 必须跑全量测试')
+  assert.match(publish, /expectedTag/, 'gate 必须校验 tag 与 package.json version 一致')
+})

@@ -63,6 +63,13 @@ test("§6.2 完整事务：idle 会话删除后，磁盘 + live + 工作区 + �
       list: () => [workspace],
       unpinSession: async (sid) => { registryCalls.push(`unpin:${sid}`); },
       unarchiveSession: async (sid) => { registryCalls.push(`unarchive:${sid}`); },
+      deleteSession: async (sid) => {
+        const { rm } = await import("node:fs/promises");
+        await rm(join(root, "p0", sid), { recursive: true, force: true });
+        live.get(sid)?.detach?.();
+        registryCalls.push(`detach:${sid}`, `unpin:${sid}`, `unarchive:${sid}`);
+        return [sid];
+      },
     };
     const services = {
       sessions: { list: () => [...live.keys()].map((id) => ({ id })), store: live },
@@ -79,7 +86,7 @@ test("§6.2 完整事务：idle 会话删除后，磁盘 + live + 工作区 + �
 
     // ① 磁盘工件
     assert.equal(await exists(join(root, "p0", ID)), false, "磁盘工件必须删掉");
-    assert.equal(r.value.files, 1);
+    assert.deepEqual(r.value.deletedIds, [ID]);
     // ② live
     assert.equal(live.has(ID), false, "live 条目必须摘掉");
     assert.equal(r.value.detach, "detached");
@@ -117,6 +124,7 @@ test("§6.2 running 会话：被拒且磁盘、内存、工作区、注册表零
       workspaceRegistry: {
         list: () => [{ id: "w1", sessionIds: [ID], detachSession: async () => { calls.push("detach"); } }],
         unpinSession: async () => { calls.push("unpin"); },
+        deleteSession: async (id) => [id],
       },
       agents: { get: () => undefined },
     };
@@ -190,7 +198,7 @@ setTimeout(() => {}, 60000);
       const services = {
         sessions: { list: () => [{ id: "s-0" }], store: live },
         sessionController: { list: async () => ({ items: [{ sessionId: "s-0", running: false, blank: false, updatedAt: 1 }] }) },
-        workspaceRegistry: { list: () => [] },
+        workspaceRegistry: { list: () => [], deleteSession: async (id) => { live.delete(id); return [id]; } },
         agents: { get: () => undefined },
       };
       const ctx = { logger: { warn() {}, debug() {} }, get: (k) => services[k], emit: () => {} };
@@ -249,7 +257,16 @@ test("§6.2 批量部分成功：重试只处理失败条目，已完成的条�
           ],
         }),
       },
-      workspaceRegistry: { list: () => [] },
+      workspaceRegistry: {
+        list: () => [],
+        deleteSession: async (sid) => {
+          const { rm } = await import("node:fs/promises");
+          await rm(join(root, "p0", sid), { recursive: true, force: true });
+          await rm(join(root, "p1", sid), { recursive: true, force: true });
+          live.get(sid)?.detach?.();
+          return [sid];
+        },
+      },
       agents: { get: () => undefined },
     };
     const ctx = { logger: { warn() {}, debug() {} }, get: (k) => services[k], emit: () => {} };

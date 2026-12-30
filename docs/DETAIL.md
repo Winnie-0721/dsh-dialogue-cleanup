@@ -1,13 +1,13 @@
 # Dialogue Cleanup
 
-Delete DeepSeek Harness sessions completely from the running Web UI without a restart. Single-session deletion is in the session row's `...` menu; the bulk management panel is at **Settings → Dialogue Cleanup**.
+Delete DeepSeek Harness sessions completely from the running Web UI without a restart. Deletion goes through the official `workspaceRegistry.deleteSession` protocol: stop attached agents and tasks, cascade to subagent and side-conversation descendants, take cross-process write locks before removing history, and clean up registry references and derived projection caches. Single-session deletion is in the session row's `...` menu; the bulk management panel is at **Settings → Dialogue Cleanup**.
 
 ## Overview
 
-- **Single delete**: choose **Delete this session** from the `...` menu of a sidebar session row and confirm. The plugin detaches the live store entry, clears workspace records and registry leftovers, and removes the session directory and derived projection cache from disk.
+- **Single delete**: choose **Delete this session** from the `...` menu of a sidebar session row and confirm. The Host's official deletion protocol removes the whole deletion set.
 - **Bulk management**: open **Settings → Dialogue Cleanup** to filter by project, state, session kind, archived status and blank sessions, with search, sorting and paging. Select rows and delete them in one request; each row reports its own outcome.
-- **Safety gates**: running sessions are refused; a pre-delete recheck runs before each directory removal; the confirmation overlay closes only through **Cancel** or `Esc`.
-- **Truthful reporting**: results separate success, failure, degradation and removed directory counts. When the live store entry cannot be detached, the result says so instead of claiming success.
+- **Safety gates**: running sessions are refused first by default (`requireIdleSession`); otherwise the official protocol stops agents, schedules and jobs, checks origin and backend capability, reserves cross-process write locks and refuses on release timeout. The confirmation overlay closes only through **Cancel** or `Esc`.
+- **Truthful reporting**: results separate success, failure, degradation and confirmed-deleted session IDs. A failed or incomplete official deletion is reported as such instead of claiming success.
 
 ## Filters and states
 
@@ -18,20 +18,19 @@ Delete DeepSeek Harness sessions completely from the running Web UI without a re
 
 ## What one deletion does
 
-1. Refuse a running session.
-2. Detach the live store entry.
-3. Drop workspace records.
-4. Clear registry leftovers such as pin / archive records.
-5. Remove `<DSH_HOME>/sessions/<project>/<sessionId>` and the derived projection cache.
-6. Write an audit line to `<DSH_HOME>/logs/dialogue-cleanup.jsonl`.
+1. Optionally refuse running sessions first (`requireIdleSession`, on by default as a conservative guard).
+2. Call `workspaceRegistry.deleteSession`: check origin and backend capability, dispatch `workspace/session-stop` to stop agents, schedules and jobs, reserve cross-process write locks, delete descendants before the root, and remove only confirmed-gone IDs from the registry.
+3. Safely supplement derived projection cache cleanup.
+4. Write an audit line to `<DSH_HOME>/logs/dialogue-cleanup.jsonl`.
 
 ## Good to know
 
 - **Deletion is irreversible** — there is no recycle bin and no undo.
-- Running sessions, or sessions with an attached agent that cannot be stopped safely, are refused; stop the reply or close the session first.
+- With `requireIdleSession` on, running sessions are refused first. Turning it off lets the official protocol stop and release the agent; a release timeout or cross-process write-lock hold refuses the deletion without a partial delete.
+- A subagent cannot be deleted alone while its creator exists; persistence backends without deletion support (such as SQLite) are refused explicitly instead of reporting a false success.
 - A partially failed batch does not roll back successful items; the result lists per-item outcomes and the ids that need a retry.
 - The audit log rotates by default and writes to `<DSH_HOME>/logs/dialogue-cleanup.jsonl` (`auditPath` may change the location, but it must stay inside `DSH_HOME`).
-- Refusing running sessions and detaching live entries rely on public Host interfaces; see the known limitations in the project README.
+- Requires DSH `>=0.4.0-0 <0.5.0-0`; older Hosts without the official deletion protocol are not supported rather than falling back to private store manipulation or manual directory deletion.
 
 ## More information
 

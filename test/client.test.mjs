@@ -1187,7 +1187,7 @@ test("删除结果：必须显示「是否已通知侧边栏」（2026-10-16 回
   // ③ Host 侧必须真的 emit 这个事件名（client.test.mjs 只读 client.js，
   //     所以这条断言放在 service 的测试里；这里只确认前端引用了同一个字段名）。
   assert.ok(
-    /announced:\s*announced\.announced/.test(await readFile(new URL("../lib/service.js", import.meta.url), "utf8")),
+    /announced:\s*(false|announced\.announced)/.test(await readFile(new URL("../lib/service.js", import.meta.url), "utf8")),
     "Host 返回值必须带 announced 字段（前端依赖它）",
   );
 });

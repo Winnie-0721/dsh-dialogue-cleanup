@@ -8,7 +8,7 @@
   <a href="https://github.com/Winnie-0721/dsh-dialogue-cleanup/releases/latest"><img alt="GitHub release" src="https://img.shields.io/github/v/release/Winnie-0721/dsh-dialogue-cleanup" /></a>
   <a href="https://github.com/Winnie-0721/dsh-dialogue-cleanup/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Winnie-0721/dsh-dialogue-cleanup" /></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg" /></a>
-  <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="DeepSeek Harness 0.2.0-rc.2" src="https://img.shields.io/badge/DeepSeek%20Harness-0.2.0--rc.2-blue" /></a>
+  <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="DeepSeek Harness 0.4.0-0 ~ 0.5.0-0" src="https://img.shields.io/badge/DeepSeek%20Harness-%3E%3D0.4.0--0%20%3C0.5.0--0-blue" /></a>
 </p>
 
 <p align="center"><strong>在运行中的 DeepSeek Harness Web 界面里删掉会话 —— 不用重启，也不用离开当前窗口。</strong></p>
@@ -83,13 +83,12 @@
 dsh plugin --profile web add dsh-dialogue-cleanup
 ```
 
-1. **单条删除** —— 鼠标移到侧栏的会话行，打开 `...` 菜单选 **删除会话**
-   （注册在 `order: 500`，紧跟官方 archive 项 = 400 之后）。确认框弹出后确认，
-   即清掉 live 条目、工作区记录、注册表残留与磁盘工件。
+1. **单条删除** —— 鼠标移到侧栏的会话行，打开 `...` 菜单选 **删除此会话**。
+   确认框弹出后确认，即调用官方 `workspaceRegistry.deleteSession` 协议删除会话及其子代理/侧边对话后代。
 2. **批量删除** —— 打开 **设置 → 对话清理**。勾选若干行（或「全选本页可删除项」），一次请求删完。
 3. 宿主半改动需要**重启** DSH 进程；客户端半不需要（见 [docs/RELEASING.md](docs/RELEASING.md) 的表）。
 
-> 兼容 DSH **0.2.0-rc.2**。npm 包与 GitHub Release 一起发布；
+> 兼容 DSH **>=0.4.0-0 <0.5.0-0**（已在 DSH **0.4.1-alpha.1** 实测验证；依赖官方 `workspaceRegistry.deleteSession`）。npm 包与 GitHub Release 一起发布；
 > 版本号规则与发布链路见 [docs/RELEASING.md](docs/RELEASING.md)。
 
 ## 它怎么实现的
@@ -102,7 +101,7 @@ dsh plugin --profile web add dsh-dialogue-cleanup
 - **客户端半（浏览器）** —— `client.js`，单文件 bundle，经
   `window.__ModuleLoader__.load({ id, factory })` 注册，**除 `require("react")` 外零依赖**。
 - **两个入口都是官方 slot，都不碰 DOM：**
-  - `sidebar.workspaces.session.menu.item`，`order: 500` → 单条删除那一项。
+  - `sidebar.workspaces.session.menu.item`，`order: 500` → 单条删除那一项（注：官方 0.4.x 已把内置菜单动作改为 `contextMenus` 数据贡献，第三方旧 React Slot 项统一渲染在内置归档项之前，`order: 500` 只在第三方 Slot 项之间排序）。
   - `settings.section`（`id: dialogue-cleanup`，`order: 25`，排在官方
     `account(-10) / general(0) / models(10) / plugins(15) / agent-presets(20)` 之后）
     → 入口**和**面板。一个注册项 = 设置里的一页，内容渲染在设置面板的**内容列**里。
@@ -111,30 +110,19 @@ dsh plugin --profile web add dsh-dialogue-cleanup
 - **样式表跟着组件走。** 菜单项把 `<style>` 渲染在**自己的树里**
   （这就是本项目自查发现的 H1：那一行原本完全没样式，因为样式表只在设置页路径上注入过）。
 
-### 删除的六个步骤
+### 删除流程（官方 workspaceRegistry.deleteSession 协议）
 
-1. **拒绝运行中的会话** —— 409 `refused`。
-2. **摘掉 live store 条目** —— 否则删掉的会话会以幽灵行留在界面上。
-3. **清理工作区记录** —— 只统计真正摘掉的那些工作区。
-4. **清注册表残留** —— pin / archive 记录，走公开的幂等 API。
-5. **删除磁盘工件** —— `<DSH_HOME>/sessions/<project>/<sessionId>`，外加派生的投影缓存。
-   **每个目录真正 `rm` 之前还会再判一次运行态**（见下）。
-6. **写一行审计** —— `<DSH_HOME>/logs/dialogue-cleanup.jsonl`。
+本插件不再自行摘除私有 live store、不再手工 `rm` 会话历史目录，也不伪造 `api-session/removed` 广播。
+删除统一委托给宿主公开的 `workspaceRegistry.deleteSession(sessionId)`：
 
-#### 为什么第 5 步要「再判一次」
+1. **本地安全阀（可选）** —— `requireIdleSession: true`（默认）时先拒绝运行中的会话（409 `refused`）；关闭后交给官方释放机制。
+2. **官方删除协议** —— 依次执行：根会话存在性检查、`WorkspaceSessionDeleteOriginError` 子代理谱系保护、`sessionPersistence.capabilities().delete` 后端能力检查、收集子代理/侧边对话后代、广播 `workspace/session-stop` 并等待释放（超时抛 `WorkspaceSessionReleaseTimeoutError`）、通过 `reserveDeletion` 获取跨进程写锁（被其他进程占用抛 `SessionAlreadyOwnedError`）、先删后代再删根、只把确认消失的 ID 从注册表与工作区归属中抹掉、广播 `workspace/session-deleted`。
+3. **补删派生投影缓存** —— 官方删除不保证立即清理 `session_projcache` 下的 `.json` 文件，插件用带路径/符号链接守卫的函数补删缓存（不碰主会话历史目录）。
+4. **写审计日志** —— `<DSH_HOME>/logs/dialogue-cleanup.jsonl`。
 
-第 1 步判定到第 5 步真正删除之间存在时间窗。窗口内会话可能**开始运行**，
-那就删掉了一个正在用的会话 —— 不可逆。
+**错误映射**：官方错误类会映射为明确 HTTP 状态码与业务码：`origin-refused`（409）、`unsupported-backend`（409）、`release-timeout`（409）、`session-owned`（409）、`delete-failed`（500）；会话不存在映射为幂等 `noop`（`nothingDeleted: true`）。插件绝不向 `api-session/removed` 手动发事件来隐藏侧栏行——侧栏行只随官方会话生命周期事件移除。
 
-DSH 本身有内核级会话写锁（`SessionWriteLease`，Windows 命名信号量 / POSIX fd 锁），
-但它**没有暴露给插件**（唯一外部表现是 resume 时的 `session/writer-held` 错误码）。
-所以本插件拿不到原子互斥，只能采用**公开 API 下最保守的策略**：
-在**每个 `rm` 之前**紧贴地再判一次运行态，把窗口从「整个事务」压到「单次探测 → rm」。
-二次确认判定 running 或状态不可知时**拒绝删除该目录**，并如实进 `degradations`
-（`step: "preDeleteRecheck"`），绝不静默当成 idle 删掉。
-
-> **残余风险如实说明**：窗口被压到单条语句级，但**不为零**。彻底消除需要宿主把
-> 写锁挂到公开服务上。详见 [docs/删除安全残留分析.md](docs/删除安全残留分析.md)。
+**权限与同源**：HTTP 路由（`/api-ext/dialogue-cleanup/{delete,list,status}`）除了同源检查，还强制校验 `peer.principal.kind === 'owner'`，非 owner 一律 403 `forbidden`。`POST /list` 会真正解析 JSON 请求体。
 
 #### 删除是不可逆的
 
@@ -152,7 +140,7 @@ DSH 本身有内核级会话写锁（`SessionWriteLease`，Windows 命名信号�
 | `complete` / `degraded` / `noop` | 完整成功 / 成功但有降级 / 什么都没删到 |
 | `allComplete` | 整批全绿才为 `true`；任一子项有降级即 `false` |
 | `outcomes[]` | 逐条：`outcome`（`deleted`/`noop`/`refused`/`blocked`/`failed`）+ `retryable` |
-| `retry[]` | **只含需要重试的 id**（失败或降级的），已完整成功的不在内 |
+| `retry[]` | **只含需要重试的 id**（失败、降级或运行中被拒的），已完整成功的不在内 |
 | `degradations[]` | 逐条降级明细（`sessionId` + `step` + `reason`） |
 
 **重试方法**：把 `retry` 数组原样作为下一次 `sessionIds` 提交即可 ——
@@ -165,7 +153,7 @@ DSH 本身有内核级会话写锁（`SessionWriteLease`，Windows 命名信号�
 | 方法 | 路径 | 用途 |
 |---|---|---|
 | `POST` | `/api-ext/dialogue-cleanup/delete` | `{ "sessionId": "..." }` 删一条；`{ "sessionIds": [...] }` 批量删（宿主逐条走同一个 `deleteSession`，返回逐条结果） |
-| `POST`/`GET` | `/api-ext/dialogue-cleanup/list` | 会话行，带 `deletable` / `blockedReason` / `classification` / `titleState` |
+| `POST`/`GET` | `/api-ext/dialogue-cleanup/list` | 会话行，带 `deletable` / `blockedReason` / `classification` / `titleState`（`POST` 传 JSON 筛选体，支持 `query`/`project`/`archived`/`blank`/`kind`/`page`/`pageSize`/`sort`） |
 | `GET` | `/api-ext/dialogue-cleanup/status` | 能力、配置、运行时路径 |
 
 信封：`{ ok: true, value }` / `{ ok: false, error: { code, message, hint? } }`。
@@ -200,18 +188,16 @@ DSH 0.3 的 `dsh-client-modules` 每次激活都会按 Schemastery 节点（`typ
 | `readTimeoutMs` | `10000` | 读体超时（上游：无） |
 | `audit` / `auditPath` | `true` / `null` | 审计日志；`null` → `<DSH_HOME>/logs/...` |
 | `rateLimitPerMinute` | `60` | 每分钟删除**请求**配额（一次批量算一次）；`0` 关闭 |
-| `requireIdleSession` | `true` | 运行中会话拒绝逻辑的安全阀 |
-| `stopIdleAgent` | `false` | 见下方「已知限制」 |
+| `requireIdleSession` | `true` | 保守安全阀：开启时先拒绝运行中的会话；关闭后由官方删除协议负责停止与释放 |
 | `matchAlternateIdSpelling` | `true` | 带守卫地探测另一种 `session-` 拼写 |
 | `removeProjectionCache` | `true` | 同时删掉派生的投影缓存 |
-| `clearRegistryRecords` | `true` | 解除 pin / archive 残留 |
+| `clearRegistryRecords` | `true` | 遗留兼容配置键（官方 `deleteSession` 内建清理 pin / archive 记录） |
 | `confirmInUi` | `true` | UI 确认（宿主不信任它） |
-| `announceRemoval` | `true` | 删除后广播 `session.removed`，让别的视图同步移除该行 |
 | `titleCacheTtlMs` | `300000` | 标题折叠缓存 TTL；`0` 关闭 |
 | `titleFetchConcurrency` | `8` | 折叠标题时的分片并发 |
 | `titleLimit` | `100` | 每页最多为多少行折叠标题；`0` 完全跳过标题读取 |
 | `titleSearchLimit` | `40` | 搜索时**单独**的标题预算（与 `titleLimit` 独立）；预算外如实计入 `titles.truncated` |
-| `runningProbeTtlMs` | `1000` | 运行态快照复用的时长。把批量删除从「O(N) 次全量清单调用」变成 O(1)；`0` 则逐条重探。**注意：删除前的最后一道判定不吃这个缓存**（见「删除的六个步骤」） |
+| `runningProbeTtlMs` | `1000` | 运行态快照复用的时长。把批量删除从「O(N) 次全量清单调用」变成 O(1)；`0` 则逐条重探。 |
 | `auditMaxBytes` | `4194304` | 审计文件轮转阈值（4 MiB）。超过就把当前文件改名为 `.1`，旧的依次后推；`0` = 不轮转 |
 | `auditRotateKeep` | `3` | 轮转保留的历史份数（不含当前文件）。超出该份数的最旧一份会被删除 |
 
@@ -237,21 +223,12 @@ DSH 0.3 的 `dsh-client-modules` 每次激活都会按 Schemastery 节点（`typ
 
 ## 已知限制
 
-以下都是**对着真实运行时测出来的**，与上游包的假设不同。如实写出，而不是粉饰：
+以下都是**对着真实运行时测出来的**，如实写出，而不是粉饰：
 
-- **没有公开的「停掉空闲 agent」接口。** 公开的 `Agent` 类型是 `{ readonly id: SessionId }` ——
-  没有 `status`、没有 `ctx`。因此上游的 `agent.status === "running"` 与
-  `agent.ctx.fiber._unload()` 都不可依赖（`_unload` 是 Cordis 的**私有**方法，这里刻意永不调用）。
-  「是否在跑」来自公开的 `sessionController.list()` → `SessionSummary.running`。
-  仍挂着 agent、又无法安全停掉的会话会被**拒绝**，且界面会说明原因。
-- **摘 live 条目是尽力而为。** 公开的 `sessions` 服务提供
-  create/prepare/enter/announce/flush/get/list/fork —— **没有**公开的 `detach`。
-  插件先试公开方法，再试内部 `store` 条目；两者都拿不到时如实报 `detached: false`，
-  而不是宣称成功。
-- **磁盘上并存两种 id 拼写。** 在同一个 `<DSH_HOME>` 里观察到：
-  `...\<uuid>\session.v4.jsonl.zstd` 与 `...\session-<uuid>\session.v4.jsonl.zstd`。
-  按精确 id 拼接永远删不掉带前缀的那一半。本插件**只在**能确认候选不是另一个真实会话时才探测
-  另一种拼写；没有这种证据就什么都不删，宁可漏删也不误删邻居。
+- **依赖官方删除协议与宿主版本下限。** 必须存在 `workspaceRegistry.deleteSession`（声明 `engines.dsh` 为 `>=0.4.0-0 <0.5.0-0`）。若宿主缺失该服务，插件返回 `cleanup-unavailable` 明确拒绝，绝不退回操作私有 store 或手工删除目录。
+- **运行中会话的默认安全阀。** `requireIdleSession` 默认开启，运行中的会话先被拒；关掉后由官方 `workspace/session-stop` 负责停止代理、定时任务（`dsh-schedule`）与后台任务（`dsh-jobs`）。跨进程写锁由官方 `sessionPersistence.reserveDeletion` 预留；若其他进程（如另一 CLI）正持有写锁，官方会抛 `SessionAlreadyOwnedError` 并在任何状态改动前拒绝。
+- **持久化后端限制。** SQLite 等不支持删除的持久化后端（`capabilities().delete === false`）会返回 `unsupported-backend`（409）而非假成功。
+- **投影缓存补删的守卫。** 插件仅对派生的 `session_projcache/sessions/<id>.json` 做补充清理；对偶 `session-` 拼写只有在确认不属于其它真实会话时才处理。
 - **截图是真实渲染输出，不是在跑着的 GUI 里拍的照片。** 它们来自真实组件树 + 真实 CSS，
   无头栅格化；主题令牌固定为浅色，行数据是演示用的假会话。
   面板在真实主题下的样子，本仓库没有拍过。
