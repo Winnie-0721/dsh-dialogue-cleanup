@@ -67,6 +67,8 @@
     "icon.svg",
     "README.md",
     "README.zh.md",
+    "docs/DETAIL.md",
+    "docs/DETAIL.zh.md",
     "CHANGELOG.md",
     "LICENSE"
   ]

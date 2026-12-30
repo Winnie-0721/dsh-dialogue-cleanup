@@ -1,4 +1,7 @@
 {
-  "title": "Dialogue Cleanup",
-  "description": "Delete a session from the running Web UI: live store entry, workspace records, and on-disk artifacts."
+  "meta": {
+    "title": "Dialogue Cleanup",
+    "description": "Delete DeepSeek Harness sessions from the running Web UI, one at a time or in bulk: detach the live store entry, clear workspace records and registry leftovers, and remove on-disk artifacts.",
+    "detail": "docs/DETAIL.md"
+  }
 }

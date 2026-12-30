@@ -1,4 +1,7 @@
 {
-  "title": "对话清理",
-  "description": "在运行中的 Web 界面里删除会话：摘除内存条目、工作区记录与磁盘工件。"
+  "meta": {
+    "title": "对话清理",
+    "description": "在运行中的 DeepSeek Harness Web 界面里彻底删除会话，支持单条与批量清理：摘除实时存储条目，清理工作区记录与注册表残留，并移除磁盘上的会话工件与派生缓存。",
+    "detail": "docs/DETAIL.zh.md"
+  }
 }
