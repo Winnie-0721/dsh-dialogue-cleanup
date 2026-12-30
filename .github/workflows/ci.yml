@@ -24,7 +24,7 @@ permissions:
 
 env:
   # 下限写在这里：新增测试只会让 N 变大，不会误报；调低它等于关掉这道闸门。
-  MIN_TESTS: "280"
+  MIN_TESTS: "290"
   # 当前仓库有 20 个 test/*.test.mjs（新增 http-integration.test.mjs 后）。低于这个数说明文件被删了。
   MIN_TEST_FILES: "20"
 

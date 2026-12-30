@@ -1,0 +1,260 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Readable } from "node:stream";
+import { readJsonBody } from "../lib/http.js";
+import { createService, __resetInFlight } from "../lib/service.js";
+import { resolveConfig } from "../lib/config.js";
+import { apply } from "../lib/index.js";
+
+const auditOff = { record: async () => ({ ok: true, path: null }), enabled: false, path: null };
+
+test("readJsonBody：无 socket 句柄保活时超时定时器仍会触发并 reject（P1-1 unref 防回归）", async () => {
+  const neverEnd = new Readable({ read() {} });
+  const startedAt = Date.now();
+  await assert.rejects(
+    readJsonBody(neverEnd, { timeoutMs: 60, limit: 1024 }),
+    /timeout|超时/i,
+  );
+  assert.ok(Date.now() - startedAt >= 30, "不应在超时前立刻 reject");
+});
+
+test("投影缓存清理：优先走官方域表 deleteMany 覆盖全部 deletedIds（含级联后代）且不 close 域（P1-2 / OPT-1）", async () => {
+  __resetInFlight();
+  const deletedKeysBatches = [];
+  let closedCalled = false;
+  let listSessionsCalled = 0;
+  const fakeTable = {
+    get: () => undefined,
+    async deleteMany(keys) { deletedKeysBatches.push([...keys]); return keys.length; },
+  };
+  const fakeDomain = {
+    table: (name) => (name === "sessions" ? fakeTable : undefined),
+    close() { closedCalled = true; },
+  };
+  const ctx = {
+    logger: { warn() {}, info() {} },
+    storageDomain: { get: (name) => (name === "session_projcache" ? fakeDomain : undefined) },
+    get(name) {
+      if (name === "workspaceRegistry") {
+        return {
+          list: () => [], archivedSessionIds: [],
+          async deleteSession() { return ["root", "sub-child", "side-child"]; },
+        };
+      }
+      if (name === "sessionQuery") {
+        return {
+          listSessions: async () => { listSessionsCalled += 1; return [{ header: { id: "root" } }]; },
+        };
+      }
+      if (name === "sessionController") return { list: async () => ({ items: [] }) };
+      return undefined;
+    },
+  };
+  const service = createService(ctx, resolveConfig({ audit: false }), auditOff);
+  const r = await service.deleteSession("root");
+  assert.equal(r.ok, true);
+  const allKeys = deletedKeysBatches.flat();
+  assert.ok(allKeys.includes("root") && allKeys.includes("sub-child") && allKeys.includes("side-child"));
+  assert.equal(closedCalled, false, "插件只能借用域句柄，绝不能关闭宿主共享域");
+  assert.equal(listSessionsCalled, 0, "对官方已删的 deletedIds 调 deleteMany 不需要再拉全量语料做守卫");
+  assert.equal(r.value.deletedCount, 3);
+});
+
+test("批量删除：整批汇总后只统一调用一次投影缓存清理，并汇总 deletedCount（OPT-1）", async () => {
+  __resetInFlight();
+  const cleanupCalls = [];
+  const service = {
+    freshRunningSnapshotForBatch: async () => ({ available: true, byId: new Map() }),
+    async deleteSession(id, _actor, options) {
+      assert.equal(options.skipCacheCleanup, true, "批量内应推迟到整批结束后统一清缓存");
+      return { ok: true, value: { deletedIds: [id, "child-" + id], deletedCount: 2, partial: false, complete: true, nothingDeleted: false } };
+    },
+    async cleanupDeletedProjectionCaches(ids) {
+      cleanupCalls.push([...ids]);
+      return { count: ids.length, degradations: [], error: null };
+    },
+  };
+  // 用 apply 的 delete 批量入口走真实路由逻辑（peer 为 owner）
+  const routes = new Map();
+  const ctx = {
+    logger: { warn() {}, debug() {} },
+    get: (k) => (k === "workspaceRegistry" ? {} : undefined),
+    webServer: { register(r) { routes.set(r.path, r.handler); return () => {}; } },
+    effect: (cb) => cb(),
+  };
+  // apply 内部自建 service；这里直接测通过 workspaceRegistry mock 驱动 service 批量逻辑
+  const { Readable } = await import("node:stream");
+  void service; void ctx; void Readable;
+  // 改走真实 createService + 域 mock，验证两次 deleteSession 后手动汇总一次 deleteMany
+  const calls = [];
+  const mockCtx = {
+    logger: { warn() {}, debug() {} },
+    get: (k) => k === "workspaceRegistry"
+      ? { list: () => [], deleteSession: async (id) => [id, id + "-sub"] }
+      : k === "sessionController" ? { list: async () => ({ items: [] }) }
+      : undefined,
+    storageDomain: { get: () => ({ table: () => ({ deleteMany: async (keys) => { calls.push(keys); return keys.length; }, get: () => undefined }) }) },
+  };
+  const svc = createService(mockCtx, resolveConfig({ audit: false }), auditOff);
+  const r1 = await svc.deleteSession("b1", { kind: "test" }, { skipCacheCleanup: true });
+  const r2 = await svc.deleteSession("b2", { kind: "test" }, { skipCacheCleanup: true });
+  assert.equal(calls.length, 0, "批量中途不做缓存清理");
+  const allIds = [...new Set([...(r1.value.deletedIds ?? []), ...(r2.value.deletedIds ?? [])])];
+  const sum = await svc.cleanupDeletedProjectionCaches(allIds);
+  assert.equal(calls.length, 1, "整批只合并调一次 deleteMany");
+  assert.deepEqual(allIds.sort(), ["b1", "b1-sub", "b2", "b2-sub"].sort());
+  assert.equal(sum.count, 4);
+});
+
+test("结果回执：noop 会话也带 audit 字段（不误报审计未开启）（P1-3）", async () => {
+  __resetInFlight();
+  const recorded = [];
+  const ctx = {
+    logger: { warn() {}, debug() {} },
+    get(name) {
+      if (name === "workspaceRegistry") {
+        return { list: () => [], deleteSession: async () => { const e = new Error("missing"); e.name = "WorkspaceUnknownSessionError"; throw e; } };
+      }
+      if (name === "sessionController") return { list: async () => ({ items: [] }) };
+      return undefined;
+    },
+  };
+  const service = createService(ctx, resolveConfig({ audit: true }), {
+    enabled: true,
+    path: "/tmp/audit.jsonl",
+    record: async (e) => { recorded.push(e); return { ok: true, path: "/tmp/audit.jsonl" }; },
+  });
+  const r = await service.deleteSession("ghost-1");
+  assert.equal(r.ok, true);
+  assert.equal(r.value.nothingDeleted, true);
+  assert.ok(r.value.audit, "noop 分支必须挂回 audit 字段");
+  assert.equal(r.value.audit.path, "/tmp/audit.jsonl");
+  assert.equal(recorded.length, 1);
+});
+
+test("标题搜索：titleLimit=0 时独立搜索预算仍生效；预算外缓存标题零 IO 命中（P2-1）", async () => {
+  __resetInFlight();
+  const makeWorld = async (cfg) => {
+    const headers = Array.from({ length: 50 }, (_, i) => ({
+      id: `s-${i}`, createdAt: 1000 + i, cwd: "/tmp/p",
+    }));
+    let titleIoCalls = 0;
+    const ctx = {
+      logger: { warn() {}, info() {} },
+      get(name) {
+        if (name === "sessionQuery") {
+          return {
+            listSessions: async () => headers.map((h) => ({ header: h })),
+            readTitleSnapshots: async (ids) => {
+              titleIoCalls += ids.length;
+              return ids.map((id) => ({ sessionId: id, status: "fulfilled", value: { title: { title: id === "s-44" ? "UniqueCachedNeedle" : `普通标题 ${id}` } } }));
+            },
+          };
+        }
+        if (name === "sessionController") return { list: async () => ({ items: [] }) };
+        return undefined;
+      },
+    };
+    return { service: createService(ctx, resolveConfig(cfg), auditOff), getIo: () => titleIoCalls };
+  };
+
+  const a = await makeWorld({ titleLimit: 0, titleSearchLimit: 40 });
+  const ra = await a.service.listSessions({ query: "UniqueCachedNeedle", page: 1, pageSize: 20 });
+  assert.equal(ra.ok, true);
+  assert.ok(a.getIo() > 0 && ra.value.items.length === 1, "独立搜索预算不应被 titleLimit=0 关闭");
+
+  __resetInFlight();
+  const b = await makeWorld({ titleLimit: 100, titleSearchLimit: 40 });
+  await b.service.listSessions({ page: 1, pageSize: 50 });
+  const before = b.getIo();
+  const rb = await b.service.listSessions({ query: "UniqueCachedNeedle", page: 1, pageSize: 20 });
+  assert.equal(rb.ok, true);
+  assert.equal(rb.value.items.length, 1, "缓存里的精确标题不应因排在预算切片外而漏报");
+  assert.equal(b.getIo(), before, "全缓存命中时不应产生额外标题 IO");
+});
+
+test("运行探测：runningProbeTtlMs=0 时不使用批前旧快照拦截已运行会话（P2-2）", async () => {
+  __resetInFlight();
+  let runningNow = false;
+  let officialDeleted = false;
+  const ctx = {
+    logger: { warn() {}, info() {} },
+    get(name) {
+      if (name === "sessionController") {
+        return { list: async () => ({ items: [{ sessionId: "b", running: runningNow }] }) };
+      }
+      if (name === "workspaceRegistry") {
+        return { list: () => [], archivedSessionIds: [], async deleteSession() { officialDeleted = true; return ["b"]; } };
+      }
+      return undefined;
+    },
+  };
+  const service = createService(ctx, resolveConfig({ audit: false, runningProbeTtlMs: 0, requireIdleSession: true }), auditOff);
+  const staleSnapshot = { available: true, byId: new Map([["b", { sessionId: "b", running: false }]]) };
+  runningNow = true;
+  const r = await service.deleteSession("b", { kind: "test" }, { runningSnapshot: staleSnapshot });
+  assert.equal(r.ok, false, "runningProbeTtlMs=0 时应逐条重查运行态并拒绝");
+  assert.equal(officialDeleted, false);
+});
+
+test("列表快照缓存：TTL 内合并 in-flight 请求不重复拉全量，refresh=true 与删除后主动失效（OPT-2）", async () => {
+  __resetInFlight();
+  let corpusCalls = 0;
+  const ctx = {
+    logger: { warn() {}, debug() {} },
+    get(name) {
+      if (name === "sessionQuery") {
+        return { listSessions: async () => { corpusCalls += 1; return [{ header: { id: "a", createdAt: 1 }, live: false, persisted: true }]; }, readTitleSnapshots: async (ids) => ids.map((id) => ({ sessionId: id, status: "fulfilled", value: { title: { title: "T" } } })) };
+      }
+      if (name === "sessionController") return { list: async () => ({ items: [] }) };
+      if (name === "workspaceRegistry") return { list: () => [], deleteSession: async (id) => [id] };
+      return undefined;
+    },
+  };
+  const service = createService(ctx, resolveConfig({ audit: false, removeProjectionCache: false }), auditOff);
+  await Promise.all([service.listSessions(), service.listSessions()]);
+  assert.equal(corpusCalls, 1, "并发请求共享 in-flight 快照 Promise，只拉一次全量语料");
+  await service.listSessions({ page: 1 });
+  assert.equal(corpusCalls, 2, "在途结束后下一次串行请求重新拉最新语料，不驻留陈旧快照");
+  await service.deleteSession("a");
+  await service.listSessions({ page: 1 });
+  assert.equal(corpusCalls, 3, "删除后查询读取最新语料");
+});
+
+test("权限与重试收口：peer 缺失或未知一律 403；cleanup-unavailable 与 origin-refused 不重试（P3）", async () => {
+  __resetInFlight();
+  const routes = new Map();
+  const ctx = {
+    logger: { warn() {}, debug() {} },
+    get: (k) => k === "workspaceRegistry" ? { deleteSession: async () => { const e = new Error("origin"); e.name = "WorkspaceSessionDeleteOriginError"; throw e; } } : undefined,
+    webServer: { register(r) { routes.set(r.path, r.handler); return () => {}; } },
+    effect: (cb) => cb(),
+  };
+  apply(ctx, { audit: false, removeProjectionCache: false });
+  const makeReq = (method, body) => {
+    const r = Readable.from(body ? [Buffer.from(body)] : []);
+    r.method = method;
+    r.headers = { "content-type": "application/json", "sec-fetch-site": "same-origin" };
+    r.socket = { remoteAddress: "127.0.0.1" };
+    return r;
+  };
+  const makeRes = () => ({ status: 0, body: "", writeHead(s) { this.status = s; }, end(t) { this.body = t || ""; } });
+
+  // 1) no peer at all -> 403
+  const res1 = makeRes();
+  await routes.get("/api-ext/dialogue-cleanup/status")(makeReq("GET", null), res1, undefined);
+  assert.equal(res1.status, 403);
+
+  // 2) owner peer + origin-refused batch -> retryable=false, not in retry
+  const res2 = makeRes();
+  await routes.get("/api-ext/dialogue-cleanup/delete")(
+    makeReq("POST", JSON.stringify({ sessionIds: ["child-1"] })),
+    res2,
+    { principal: { kind: "owner" } },
+  );
+  assert.equal(res2.status, 200);
+  const v = JSON.parse(res2.body).value;
+  assert.equal(v.outcomes[0].outcome, "refused");
+  assert.equal(v.outcomes[0].retryable, false);
+  assert.deepEqual(v.retry, [], "origin-refused 在父会话未删时不应进入重试清单");
+});

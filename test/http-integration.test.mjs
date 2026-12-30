@@ -35,7 +35,7 @@ async function startRealServer({ peer, items, deleteSpy } = {}) {
     const path = (req.url || "").split("?")[0];
     const handler = routes.get(path);
     if (!handler) { res.writeHead(404); res.end(); return; }
-    await handler(req, res, peer);
+    await handler(req, res, peer === undefined ? { principal: { kind: "owner" } } : peer);
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");

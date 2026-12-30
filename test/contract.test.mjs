@@ -452,6 +452,7 @@ test("routes：status 端点返回能力与配置（假 ctx 直接调 handler）
   routes.get("/api-ext/dialogue-cleanup/status")(
     makeReq({ method: "GET", headers: { "sec-fetch-site": "same-origin" } }),
     res,
+      { principal: { kind: "owner" } }
   );
   assert.equal(res.captured.status, 200);
   const body = JSON.parse(res.captured.body);
@@ -481,6 +482,7 @@ test("routes：delete 端点拒绝非法 sessionId（400），且不触碰磁盘
       body: JSON.stringify({ sessionId: "../etc/passwd" }),
     }),
     res,
+      { principal: { kind: "owner" } }
   );
   assert.equal(res.captured.status, 400);
   const body = JSON.parse(res.captured.body);
@@ -507,6 +509,7 @@ test("routes：delete 端点跨站请求返回 403 且不读体", async () => {
       body: JSON.stringify({ sessionId: "s1" }),
     }),
     res,
+      { principal: { kind: "owner" } }
   );
   assert.equal(res.captured.status, 403);
   assert.equal(JSON.parse(res.captured.body).error.code, "cross-origin");
@@ -527,6 +530,7 @@ test("routes：delete 端点非 POST 返回 405", async () => {
   await routes.get("/api-ext/dialogue-cleanup/delete")(
     makeReq({ method: "GET", headers: { "sec-fetch-site": "same-origin" } }),
     res,
+      { principal: { kind: "owner" } }
   );
   assert.equal(res.captured.status, 405);
   assert.equal(JSON.parse(res.captured.body).error.code, "method-not-allowed");
@@ -551,6 +555,7 @@ test("routes：delete 端点拒绝非 JSON 的 Content-Type", async () => {
       body: JSON.stringify({ sessionId: "s1" }),
     }),
     res,
+      { principal: { kind: "owner" } }
   );
   assert.equal(res.captured.status, 400);
 });
@@ -1453,6 +1458,7 @@ test("routes：delete 支持 sessionIds 批量，逐条复用同一个 service �
         body: JSON.stringify({ sessionIds: ["s1", "../evil", "s2"] }),
       }),
       res,
+      { principal: { kind: "owner" } }
     );
     assert.equal(res.captured.status, 200, "批量端点整体成功（单条非法项不影响其余）");
     const body = JSON.parse(res.captured.body);
@@ -1489,6 +1495,7 @@ test("routes：批量 sessionIds 拒绝空数组与超限（防打爆宿主）",
         body: JSON.stringify(payload),
       }),
       res,
+      { principal: { kind: "owner" } }
     );
     return { status: res.captured.status, body: JSON.parse(res.captured.body) };
   };
@@ -1528,6 +1535,7 @@ test("routes：批量删除按**请求**计费，一次批量只扣 1 个额度�
       body: JSON.stringify({ sessionIds: Array.from({ length: 50 }, (_, i) => `probe-batch-${i}`) }),
     }),
     batchRes,
+      { principal: { kind: "owner" } }
   );
   assert.notEqual(
     batchRes.captured.status,
@@ -1546,6 +1554,7 @@ test("routes：批量删除按**请求**计费，一次批量只扣 1 个额度�
       body: JSON.stringify({ sessionId: "probe-after-batch" }),
     }),
     secondRes,
+      { principal: { kind: "owner" } }
   );
   assert.equal(secondRes.captured.status, 429, "限流仍然生效，只是不再按条数计费");
 });
@@ -1575,6 +1584,7 @@ test("routes：限流只作用于删除（list / status 不受影响）", async 
         body: JSON.stringify({ sessionId: "s1" }),
       }),
       res,
+      { principal: { kind: "owner" } }
     );
     return res.captured.status;
   };
@@ -1587,6 +1597,7 @@ test("routes：限流只作用于删除（list / status 不受影响）", async 
   await routes.get("/api-ext/dialogue-cleanup/status")(
     makeReq({ method: "GET", headers: { "sec-fetch-site": "same-origin" } }),
     res,
+      { principal: { kind: "owner" } }
   );
   assert.equal(res.captured.status, 200, "status 仍可用");
 
@@ -1594,6 +1605,7 @@ test("routes：限流只作用于删除（list / status 不受影响）", async 
   await routes.get("/api-ext/dialogue-cleanup/list")(
     makeReq({ method: "GET", headers: { "sec-fetch-site": "same-origin" } }),
     listRes,
+      { principal: { kind: "owner" } }
   );
   assert.equal(listRes.captured.status, 200, "list 仍可用");
 });
@@ -1623,7 +1635,7 @@ test("routes：list 的 GET 查询串被解析（便于浏览器排查）", asyn
   const req = makeReq({ method: "GET", headers: { "sec-fetch-site": "same-origin" } });
   req.url = "/api-ext/dialogue-cleanup/list?query=aaa&sort=created&page=1&pageSize=10";
   const res = makeRes();
-  await routes.get("/api-ext/dialogue-cleanup/list")(req, res);
+  await routes.get("/api-ext/dialogue-cleanup/list")(req, res, { principal: { kind: "owner" } });
   seen.push(JSON.parse(res.captured.body));
 
   assert.equal(res.captured.status, 200);
@@ -1634,7 +1646,7 @@ test("routes：list 的 GET 查询串被解析（便于浏览器排查）", asyn
   const runningReq = makeReq({ method: "GET", headers: { "sec-fetch-site": "same-origin" } });
   runningReq.url = "/api-ext/dialogue-cleanup/list?running=true";
   const runningRes = makeRes();
-  await routes.get("/api-ext/dialogue-cleanup/list")(runningReq, runningRes);
+  await routes.get("/api-ext/dialogue-cleanup/list")(runningReq, runningRes, { principal: { kind: "owner" } });
   const runningBody = JSON.parse(runningRes.captured.body);
   assert.equal(runningBody.value.total, 0, "摘要里没有 running 的会话");
 });
@@ -1653,6 +1665,7 @@ test("routes：status 报告面板能力（layout 缺失时如实说明）", asy
   routes.get("/api-ext/dialogue-cleanup/status")(
     makeReq({ method: "GET", headers: { "sec-fetch-site": "same-origin" } }),
     res,
+    { principal: { kind: "owner" } },
   );
   const body = JSON.parse(res.captured.body);
   assert.equal(body.value.capabilities.listSessions, false, "无 sessionController 时如实为 false");
@@ -1687,6 +1700,7 @@ test("routes：status 的 detachLive 探针反映官方 deleteSession 是否可�
     routes.get("/api-ext/dialogue-cleanup/status")(
       makeReq({ method: "GET", headers: { "sec-fetch-site": "same-origin" } }),
       res,
+      { principal: { kind: "owner" } }
     );
     return JSON.parse(res.captured.body).value.capabilities;
   };

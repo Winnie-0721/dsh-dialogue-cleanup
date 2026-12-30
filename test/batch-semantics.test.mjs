@@ -75,6 +75,7 @@ async function makeApp({ runningIds = [], knownIds = [], hooks = {} } = {}) {
         body: JSON.stringify(payload),
       }),
       res,
+      { principal: { kind: "owner" } },
     );
     return { status: res.captured.status, body: JSON.parse(res.captured.body) };
   };

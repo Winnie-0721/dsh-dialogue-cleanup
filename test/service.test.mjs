@@ -164,8 +164,8 @@ test("deleteSession：插件绝不伪造 api-session/removed（侧栏行由官�
   void service; void emitted;
   const r = await svc2.deleteSession("s1");
   assert.equal(r.ok, true);
-  assert.equal(r.value.announced, false);
-  assert.equal(r.value.announceReason, "official");
+  assert.equal(r.value.announced, undefined, "不再返回手动 announced 字段");
+  assert.equal(r.value.announced, undefined);
 });
 
 test("幂等单飞：同一 id 的并发请求只触发一次官方删除", async () => {

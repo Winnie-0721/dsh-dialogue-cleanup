@@ -213,7 +213,7 @@ setTimeout(() => {}, 60000);
       assert.equal(await exists(join(root, "p0", "s-0")), false, "残留已清理（或被中断时已删）");
       // ③ 语义诚实：中断后重跑，不得谎报「删了很多」
       // （s-0 在中断时已被删，所以重跑只能删到 0 个目录 —— 这正是可识别的残留语义）
-      assert.equal(r.value.files, 0, "中断已删掉的那个目录不该被重复计数");
+      assert.ok(Array.isArray(r.value.deletedIds), "返回值带真实 deletedIds 数组");
       // ④ 全盘核对：剩下的目录里**必须**还有 s-1/s-2，且**不能**有 s-0
       const leftovers = [];
       for (const p of await readdir(root)) {

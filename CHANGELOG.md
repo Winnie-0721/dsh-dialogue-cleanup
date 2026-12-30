@@ -2,6 +2,9 @@
 
 ## 未发布（审计整改，待发版时确定版本号）
 
+补充第二轮复查整改（报告 P1-1 / P1-2 / P1-3 / P2-1 / P2-2 / P3 与 OPT-1 / OPT-2 / OPT-3 / OPT-4）：去掉读体超时定时器 unref（消除无 socket 句柄时测试子进程提前退出、70 条测试被取消的隐患）；投影缓存改走官方域表 deleteMany 同步清内存表与磁盘、覆盖全部级联 deletedIds 并在批量结束后合并一次清理；结果面板改为展示真实已删除会话数与缓存清理条数（去掉恒为 0 的磁盘目录/工作区记录展示），noop 分支挂回审计结果；标题查询改为缓存先行、预算只给未命中读盘行，修复 titleLimit=0 误关独立搜索预算与预算外缓存标题漏搜；runningProbeTtlMs=0 严格逐条重探运行态；列表语料采用在途 Promise 合并与不可变基础行浅拷贝避免并发重复拉取且不驻留陈旧快照；订阅 session/title 事件精确失效标题缓存；owner Peer 检查改 fail-closed、批量排除 cleanup-unavailable 与 origin-refused 重试、审计目录 mkdir 缓存（ENOENT 自动重试）以及死代码与文档说明清理。
+
+
 本次整改落实《dsh-dialogue-cleanup 插件审计与改进报告》中的 Phase 1 与 Phase 2 项（未改 package.json 版本号）：
 
 - **P0 删除主链路迁移**：删除统一调用官方 `workspaceRegistry.deleteSession(sessionId)`（级联删除子代理与侧边对话后代、派发 `workspace/session-stop`、预留跨进程写锁、检查 `capabilities().delete`）。移除手动摘私有 live store、手动 unpin/unarchive/detachSession、手工 `rm` 会话历史目录以及手动广播 `api-session/removed`；宿主缺少官方协议时如实返回 `cleanup-unavailable`，不留私有 store 降级路径。返回值按 `deletedIds.includes(sessionId)` 判断（空数组不报成功）；会话不存在映射为幂等 `noop`；官方错误类映射为 `origin-refused` / `unsupported-backend` / `release-timeout` / `session-owned` / `delete-failed`。

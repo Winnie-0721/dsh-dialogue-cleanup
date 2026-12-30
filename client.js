@@ -67,7 +67,9 @@ window.__ModuleLoader__.load({
         "done.detachedNo": "内存条目未摘除（降级：只删了磁盘）",
         "done.keptGroup": "已保留它原有的工作区分组：会话仍在宿主内存里，此时摘掉归属会让它变成侧栏的「未分组」幽灵行。",
         "done.workspaces": "工作区记录：{count}",
-        "done.files": "磁盘目录：{count}",
+        "done.deletedCount": "已删除会话（含级联后代）：{count} 个",
+        "done.cacheCleaned": "已清理投影缓存条目：{count} 条",
+        "panel.resultDeleted": "已删除会话（含级联后代）：{count} 个",
         "done.cache": "投影缓存：{count}",
         "done.audit": "审计：{path}",
         "done.auditOff": "审计：未开启",
@@ -203,7 +205,9 @@ window.__ModuleLoader__.load({
         "done.detachedNo": "Live store entry NOT detached (degraded: disk only)",
         "done.keptGroup": "Its workspace group membership was kept: the session is still in the host's live store, and detaching it now would leave a \"Ungrouped\" ghost row in the sidebar.",
         "done.workspaces": "Workspace records: {count}",
-        "done.files": "On-disk directories: {count}",
+        "done.deletedCount": "Deleted sessions (incl. descendants): {count}",
+        "done.cacheCleaned": "Projection cache entries removed: {count}",
+        "panel.resultDeleted": "Deleted sessions (incl. descendants): {count}",
         "done.cache": "Projection cache files: {count}",
         "done.audit": "Audit: {path}",
         "done.auditOff": "Audit: disabled",
@@ -1530,7 +1534,8 @@ window.__ModuleLoader__.load({
               ok: value.ok ?? 0,
               fail: value.fail ?? 0,
               partial: value.partial ?? 0,
-              files: value.files ?? 0,
+              deletedCount: value.deletedCount ?? value.ok ?? 0,
+              cacheFiles: value.cacheFiles ?? 0,
               failures: (value.outcomes ?? [])
                 .filter((o) => o.ok !== true)
                 .map((o) => o.error ?? { code: "internal" }),
@@ -1602,7 +1607,8 @@ window.__ModuleLoader__.load({
               h("li", { key: "ok" }, t("panel.resultOk", { ok: v.ok })),
               v.fail > 0 ? h("li", { key: "fail", className: "dscc-panel-fail" }, t("panel.resultFail", { fail: v.fail })) : null,
               v.partial > 0 ? h("li", { key: "partial" }, t("panel.resultPartial", { count: v.partial })) : null,
-              h("li", { key: "files" }, t("panel.resultFiles", { count: v.files })),
+              h("li", { key: "deleted" }, t("panel.resultDeleted", { count: v.deletedCount ?? v.ok })),
+              (v.cacheFiles ?? 0) > 0 ? h("li", { key: "cache" }, t("done.cacheCleaned", { count: v.cacheFiles })) : null,
             ),
             ...(v.failures ?? []).slice(0, 8).map((failure, index) =>
               h(
@@ -1627,36 +1633,13 @@ window.__ModuleLoader__.load({
         // 删一个已关闭的会话时它「本来就不在内存里」，旧逻辑会把这句正常收尾
         // 显示成「内存条目未摘除（降级：只删了磁盘）」—— 用户每次删旧会话都看到
         // 一句吓人的降级提示，反而盖住真正该关注的情况。
-        if (v.detached === true) {
-          rows.push(h("li", { key: "detached" }, t("done.detached")));
-        } else if (v.detach === "absent") {
-          rows.push(h("li", { key: "detachedAbsent" }, t("done.detachedAbsent")));
+        if (v.nothingDeleted === true) {
+          rows.push(h("li", { key: "noop" }, t("done.detachedAbsent")));
         } else {
-          rows.push(h("li", { key: "detachedNo" }, t("done.detachedNo")));
+          rows.push(h("li", { key: "deletedCount" }, t("done.deletedCount", { count: v.deletedCount ?? (Array.isArray(v.deletedIds) ? v.deletedIds.length : 1) })));
         }
-        // 归属被**故意保留**时说明原因：这不是失败，而是为了不让该行变成「未分组」孤儿。
-        if (v.keptWorkspaceMembership === true) {
-          rows.push(h("li", { key: "keptGroup" }, t("done.keptGroup")));
-        }
-        // 是否已通知官方侧栏移除该行。
-        //
-        // 【2026-10-16 · 「删了却还在未分组里」的真修法】
-        // Host 删除成功后 emit 已声明的 Remote Event `api-session/removed`，
-        // 客户端 `handleSessionRemoved` 据此 `recordMutation({kind:"remove"})`，
-        // 侧栏于是真的少一行。实测证实之前缺的就是这一步：持久化数据早已清干净
-        // （全盘扫描 sessions / projcache / storages 对该 id 全部零命中）。
-        // 通知没发成功时如实说明，不假装已同步。
-        if (Array.isArray(v.deletedIds) && v.deletedIds.length > 1) {
-          rows.push(h("li", { key: "deletedIds" }, `${v.deletedIds.length} 个会话（含子代理/侧边对话后代）已删除`));
-        } else if (v.announced === true) {
-          rows.push(h("li", { key: "announced" }, t("done.announced")));
-        } else if (v.announced === false && v.announceReason === "emit-threw") {
-          rows.push(h("li", { key: "announceOff" }, t("done.announceOff")));
-        }
-        rows.push(h("li", { key: "ws" }, t("done.workspaces", { count: v.workspaces ?? 0 })));
-        rows.push(h("li", { key: "files" }, t("done.files", { count: v.files ?? 0 })));
         if ((v.cacheFiles ?? 0) > 0) {
-          rows.push(h("li", { key: "cache" }, t("done.cache", { count: v.cacheFiles })));
+          rows.push(h("li", { key: "cache" }, t("done.cacheCleaned", { count: v.cacheFiles })));
         }
         if (v.audit?.ok === false) {
           rows.push(h("li", { key: "audit" }, t("done.auditFailed", { error: v.audit.error ?? "" })));
@@ -1804,6 +1787,7 @@ window.__ModuleLoader__.load({
       // 断言 URL 里必须出现 blank= 的用例（只看发出去的 URL，不看本地 state）。
       if (params.blank) query.set("blank", params.blank);
       if (params.kind) query.set("kind", params.kind);
+      if (params.refresh === true) query.set("refresh", "true");
       query.set("page", String(params.page ?? 1));
       query.set("pageSize", String(params.pageSize ?? 50));
       try {
@@ -1967,6 +1951,7 @@ window.__ModuleLoader__.load({
       // `result` 恒为 null：所有 `busy !== null` 的禁用条件、进度文字、
       // 结果条全都不可能触发。一并删掉，避免「看着是活的」的假象。
       const [reloadTick, setReloadTick] = React.useState(0);
+      const [forceRefresh, setForceRefresh] = React.useState(false);
       // 行菜单 / 批量弹窗删完后会推一个模块级信号；面板据此自动刷新。
       const externalReload = useReloadSignal();
       React.useEffect(() => {
@@ -2000,6 +1985,10 @@ window.__ModuleLoader__.load({
         };
         if (params.running === "running") request.running = true;
         else if (params.running === "idle") request.running = false;
+        if (forceRefresh) {
+          request.refresh = true;
+          setForceRefresh(false);
+        }
 
         fetchList(request).then((body) => {
           if (cancelled) return;
@@ -2126,7 +2115,7 @@ window.__ModuleLoader__.load({
               type: "button",
               className: "dscc-btn",
               disabled: state.status === "loading",
-              onClick: () => setReloadTick((n) => n + 1),
+              onClick: () => { setForceRefresh(true); setReloadTick((n) => n + 1); },
             },
             state.status === "loading" ? t("panel.refreshing") : t("panel.refresh"),
           ),
@@ -2633,11 +2622,8 @@ window.__ModuleLoader__.load({
       ctx.effect(() => registerDictionaries(ctx), "dialogue-cleanup: locale");
 
       ctx.effect(() => {
-        const menuService = ctx.contextMenus ?? (typeof ctx.get === "function" ? ctx.get("contextMenus") : undefined);
-        if (menuService === null || menuService === undefined || typeof menuService.register !== "function") {
-          ctx.logger?.warn?.("dialogue-cleanup: contextMenus service unavailable; session menu action not registered");
-          return undefined;
-        }
+        // contextMenus 在 inject 中硬依赖，服务就绪后才会执行 apply，无需不可达的降级分支。
+        const menuService = ctx.contextMenus;
         const locale = ctx.locale ?? (typeof ctx.get === "function" ? ctx.get("locale") : undefined);
         const observe = locale && typeof locale.register === "function" && typeof locale.subscribe === "function" && locale;
         return menuService.register({

@@ -15,8 +15,8 @@
 
 ## 2. 当前测试规模与结果
 
-- 自动套件：**20 个 `test/*.test.mjs` 文件、共 282 条测试**（当前本机实测 **282 通过 / 0 失败 / 0 跳过**）。
-- CI 防漏跑下限：`MIN_TESTS: "280"`、`MIN_TEST_FILES: "20"`（如主动增删测试，须同步维护阈值）。
+- 自动套件：**21 个 `test/*.test.mjs` 文件、共 292 条测试**（当前本机实测 **292 通过 / 0 失败 / 0 跳过**）。
+- CI 防漏跑下限：`MIN_TESTS: "290"`、`MIN_TEST_FILES: "20"`（如主动增删测试，须同步维护阈值）。
 - Windows 普通权限符号链接测试：目录链接使用无需特权的 `junction` 真实执行；文件符号链接在无 `SeCreateSymbolicLinkPrivilege` 环境下优雅 `t.skip`，不卡本地 `release.ps1 -LocalOnly`。
 - 真实 HTTP 端到端：`test/http-integration.test.mjs` 用真实 `node:http` 服务器验证：
   - `POST /list` JSON 筛选体真实生效；

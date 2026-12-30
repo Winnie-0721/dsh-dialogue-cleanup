@@ -367,23 +367,11 @@ test("contextMenus：注册菜单数据贡献（order 700、排在归档后、la
   assert.match(collectText(treeEn).join(" "), /English session/);
 });
 
-test("contextMenus：缺失 contextMenus 服务时优雅降级，不影响设置页与确认框", () => {
+test("contextMenus：作为硬依赖声明在 inject 中，由宿主保证就绪", () => {
   const app = boot();
-  assert.doesNotThrow(() => {
-    const { slots } = makeSlots();
-    const mod = loadModule(app.React, { navigatorLanguage: "zh-CN" });
-    mod.apply({
-      logger: { warn() {}, debug() {}, info() {} },
-      slots,
-      locale: { register() { return () => {}; }, getLocale: () => ({ active: "zh" }), subscribe() { return () => {}; } },
-      effect(cb) { return cb(); },
-    });
-  });
-  assert.ok(app.byName.get(SECTION_SLOT));
-});
-
-
-test("渲染：确认弹窗在无状态时返回 null，有状态时渲染 dialog", () => {
+  const mod = loadModule(app.React, { navigatorLanguage: "zh-CN" });
+  assert.ok(mod.inject.includes("contextMenus"), "contextMenus 必须在 inject 中硬依赖");
+});test("渲染：确认弹窗在无状态时返回 null，有状态时渲染 dialog", () => {
   const app = boot();
   const entry = app.byName.get(OVERLAY_SLOT);
   assert.ok(entry, "overlay 必须已注册");
