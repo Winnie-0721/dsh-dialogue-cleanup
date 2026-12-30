@@ -8,6 +8,8 @@
 - **P1 HTTP 权限与契约**：三条 HTTP 路由强制校验 owner Peer（`peer.principal.kind === "owner"`，非 owner 返回 403 `forbidden`）；`POST /list` 真正解析 JSON 请求体；`readJsonBody` 超限/超时不再 `req.destroy()`，改为排空输入并正常返回 JSON 400（不再导致客户端 `ECONNRESET`）；`checkOrigin` 补充协议 scheme 一致性校验；新增 `test/http-integration.test.mjs` 用真实 `node:http` 服务做端到端验证。
 - **P1 包清单与兼容声明**：声明 `engines.dsh: ">=0.4.0-0 <0.5.0-0"`（本机 0.4.1-alpha.1 实测）；删除 `dsh.client.immediately` 和无效的 `package.json` 顶层 `meta`；删除无效的 `stopIdleAgent` 与 `announceRemoval` 配置键；Config Standard Schema 校验现在会拒绝未知配置键（拼写错误响亮失败）；归档集合优先读公开 getter `workspaceRegistry.archivedSessionIds`。
 - **顺带修出的真实缺陷**：修复 `deleteSession` 单飞锁在 `try` 同步返回时 `finally` 先于 `inFlight.set` 执行、导致失败条目永久残留在单飞表中的问题（改为 `task.then` 清理）。
+- **P1 菜单迁移与批量交互**：单条删除菜单从旧 React Slot（`sidebar.workspaces.session.menu.item`）迁移到官方 `ctx.contextMenus.register` 数据贡献（`target: "session"`、`order: 700` 排在官方归档项 `600` 之后、`afterContent`/`separatorBefore`/`danger: true`），动作回调打开确认弹窗；`package.json` 的 `dsh.client.inject` 改为 `@deepseek-ai/dsh-client-ui-context-menu` + `@deepseek-ai/dsh-client-locale`；前端 `postDelete` 增加超时（单条 30s、批量按时长封顶 300s）与「断开后服务端可能仍在继续处理」提示。
+- **阶段三配置与文档整理**：17 个配置项通过 Schemastery 本地化 `description: { zh, en }` 提供英文说明；`resolveConfig` 对未知键直接抛出带键名的错误；原 `VERIFICATION.md` 与 `docs/` 下 9 份历史报告移入 `docs/archive/`，根目录重写当前版 `VERIFICATION.md`；新增手动隔离验收脚本 `scripts/verify-official-isolated.mjs`（用真实安装包 `WorkspaceRegistry` 验证级联、跨进程写锁、后端拒绝、释放超时和插件映射）。
 - **P2 工程门禁与 Windows 测试**：`release.ps1` 同步更新 `package-lock.json` 版本号并一并提交（脚本 UTF-8 BOM 保留）；CI `MIN_TESTS` 提至 280、`MIN_TEST_FILES` 提至 20，Node 矩阵更新为 22 / 24；`publish-npm.yml` 增加同文件 `gate` job（测试 + ref/version 一致性），`publish` 依赖 `needs: gate`；投影缓存文件符号链接测试在无权限环境优雅跳过、目录 junction 测试改用 Windows 无需特权的 junction；更新中英文 README、详情页 DETAIL 文档与相关测试以匹配官方删除协议。
 
 ## 1.2.1

@@ -105,14 +105,14 @@ test("client.js：factory 是纯的 —— 调用它不产生任何注册（R-26
   assert.equal(typeof module.apply, "function");
   assert.equal(registered.length, 0, "factory 阶段不得注册 slot");
   assert.equal(injected.length, 0, "factory 阶段不得 inject slot");
-  assert.deepEqual(module.inject, ["slots", "locale"]);
+  assert.deepEqual(module.inject, ["slots", "locale", "contextMenus"]);
 
   // 组件必须是函数（React 组件），不是 DOM 节点
   void slots;
   void effectLabels;
 });
 
-test("apply：注册菜单项 + 确认框 + 设置页 section，且全部经 ctx.effect", async () => {
+test("apply：注册 contextMenus 动作 + 确认框 + 设置页 section，且全部经 ctx.effect", async () => {
   const definition = await loadFactory();
   const module = definition.factory((id) => {
     if (id === "react") return reactStub;
@@ -135,6 +135,16 @@ test("apply：注册菜单项 + 确认框 + 设置页 section，且全部经 ctx
     },
   };
 
+  const menuRegistered = [];
+  ctx.contextMenus = {
+    register(options) {
+      menuRegistered.push(options);
+      return () => {
+        const i = menuRegistered.indexOf(options);
+        if (i >= 0) menuRegistered.splice(i, 1);
+      };
+    },
+  };
   module.apply(ctx);
 
   // 每个注册都必须包在 ctx.effect 里（R-11）：1 个语言包 + 3 个 slot 注册
@@ -144,7 +154,6 @@ test("apply：注册菜单项 + 确认框 + 设置页 section，且全部经 ctx
 
   // 依赖的 slot 声明（ctx.slots.inject —— 即使 owner 通常在场也必须用，R-3.4/R-3.5）
   const expectedInject = [
-    "sidebar.workspaces.session.menu.item",
     "shell.overlay",
     "settings.section",
   ];
@@ -152,14 +161,17 @@ test("apply：注册菜单项 + 确认框 + 设置页 section，且全部经 ctx
 
   // 实际注册项
   const byName = new Map(registered.map((entry) => [entry.options.name, entry.options]));
-  assert.ok(byName.has("sidebar.workspaces.session.menu.item"), "行 ⋮ 菜单项");
   assert.ok(byName.has("shell.overlay"), "确认覆盖层");
   assert.ok(byName.has("settings.section"), "设置页 section");
 
-  // menu 项：order 500（排在官方 archive=400 之后），带自定义 id
-  const menu = byName.get("sidebar.workspaces.session.menu.item");
-  assert.equal(menu.id, "dialogue-cleanup.delete");
-  assert.equal(menu.order, 500);
+  // contextMenus 数据贡献：排在官方 archive=600 之后（order 700、afterContent）
+  assert.equal(menuRegistered.length, 1, "必须注册一个 contextMenus session 贡献");
+  assert.equal(menuRegistered[0].target, "session");
+  assert.equal(menuRegistered[0].order, 700);
+  const actions = menuRegistered[0].resolve({ sessionId: "s1", displayTitle: "标题" }, new AbortController().signal);
+  assert.equal(actions[0].afterContent, true);
+  assert.equal(actions[0].danger, true);
+  assert.equal(typeof actions[0].run, "function");
 
   // 设置页 section：自有 id、order 25（排在官方 agent-presets=20 之后）、label 用 thunk
   const section = byName.get("settings.section");
@@ -1191,3 +1203,11 @@ test("删除结果：必须显示「是否已通知侧边栏」（2026-10-16 回
     "Host 返回值必须带 announced 字段（前端依赖它）",
   );
 });
+
+test("批量交互：postDelete 带超时控制与 timeout 错误码，批量忙碌给出断开风险文案", async () => {
+  const source = await readFile(new URL("../client.js", import.meta.url), "utf8");
+  assert.ok(source.includes("AbortController"), "postDelete 必须用 AbortController 实现超时");
+  assert.ok(/code:\s*timedOut\s*\?\s*"timeout"/.test(source), "超时时必须返回 timeout 错误码");
+  assert.ok(source.includes('"error.timeout"') && source.includes('"panel.busyNote"'), "中英 locale 必须有 timeout 与忙碌提示文案");
+});
+

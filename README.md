@@ -119,7 +119,7 @@ One npm package carries both halves, installed into the host per the official pl
 - **Client half (browser)** — `client.js`, a single-file bundle registered through
   `window.__ModuleLoader__.load({ id, factory })`, with **zero dependencies beyond `require("react")`**.
 - **Both entry points are official slots; neither touches the DOM:**
-  - `sidebar.workspaces.session.menu.item` at `order: 500` → the single-delete row (in DSH 0.4.x built-in menu actions are data contributions via `contextMenus`, so legacy third-party React Slot items render before the shipped Archive item; `order: 500` orders them only against other Slot items).
+  - `ctx.contextMenus.register` (`id: "session.dialogue-cleanup.delete"`, `target: "session"`, `order: 700`, `afterContent: true`, `separatorBefore: true`, `danger: true`) → the single-delete menu action, rendered after the official Archive item (`order: 600`), opening the confirmation dialog.
   - `settings.section` (`id: dialogue-cleanup`, `order: 25`, after the shipped
     `account(-10) / general(0) / models(10) / plugins(15) / agent-presets(20)`) → entry **and** panel.
     One registration is one Settings page, whose content renders in the panel's content column.
@@ -233,8 +233,7 @@ node scripts/render-shot.mjs
 > `test/*.test.mjs` itself and hands the list to `node --test`, so all three Node versions
 > and both platforms behave identically (covered by CI).
 
-The suites are currently **308 tests across 19 files** (3 of them are platform-specific, so
-each platform actually runs 305):
+The suites are currently **284 tests across 20 files** (some platform-specific symlink cases may skip without privileges; counts above the CI floor `MIN_TESTS=280` / `MIN_TEST_FILES=20` are asserted in CI):
 
 | Suite | Covers |
 |---|---|
@@ -245,7 +244,8 @@ each platform actually runs 305):
 | `batch-semantics.test.mjs` | batch semantics: de-duplication, distinguishable `deleted`/`noop`/`refused`/`blocked`, exact `retry` list, `allComplete` |
 | `audit.test.mjs` | audit log: field minimisation, truncation, rotation (without truncating the log being written), concurrency, unwritable/out-of-root paths, disabled, config bounds |
 | `perf-regression.test.mjs` | query-performance semantic guards: cold vs warm results identical field by field, no duplicate title reads within one request, N concurrent requests read once, failures recoverable, metrics never leak titles or `cwd` |
-| `client.test.mjs` | registration surface, ids, no-cross-package requires |
+| `client.test.mjs` | registration surface, `contextMenus` contributions, ids, no-cross-package requires |
+| `http-integration.test.mjs` | **real `node:http` end-to-end**: `POST /list` body filtering, limit/timeout JSON 400 (no `ECONNRESET`), non-owner peer 403 |
 | `render.test.mjs` | components **actually rendered** through a React stand-in; the four `titleState` placeholders must be pairwise distinguishable, `empty` must not reuse `unread`'s wording, every defaulted filter value (`archived` / `kind` / `blank`) must actually reach the request URL — a dropdown that only changes local state looks perfectly fine and filters nothing — and the blank-session count must live **inside the dropdown's own label** (one place, `hiddenInView`, no duplicate notice bar) |
 | `artifacts.test.mjs` | path containment, symlink refusal, alternate-spelling guards, `isRealPathInside` positive and negative |
 | `session-id.test.mjs` | id validation (no separators or dots) |
@@ -254,7 +254,7 @@ each platform actually runs 305):
 | `ps-script.test.mjs` | PowerShell 5.1 BOM / encoding pitfalls |
 | `project-identity.test.mjs` | a row's project identity is **one field**: display, filtering and the dropdown are all derived from it (cwd when present, else the workspace path); case/separator variants collapse into one option |
 | `transaction-boundary.test.mjs` | delete × concurrency boundaries: a title read in flight, a batch with one refused and one malformed id, audit in flight / failing, and the three projection-cache states (normal / symlink fail-closed / root path anomaly) |
-| `title-async-prototype.test.mjs` | **a prototype, not a production path**: the reference merge state machine from `docs/TITLE-ASYNC-DESIGN.md`, checked against a gate-controlled fake host (first paint unblocked, no stuck `pending`, late token rejected, deleted row not resurrected, `empty` ≠ `unreadable`) |
+| `title-async-prototype.test.mjs` | **a prototype, not a production path**: the reference merge state machine from `docs/archive/TITLE-ASYNC-DESIGN.md`, checked against a gate-controlled fake host (first paint unblocked, no stuck `pending`, late token rejected, deleted row not resurrected, `empty` ≠ `unreadable`) |
 | `classification.test.mjs` | session **classification** is three-state: a row seen only in the summary path must come back as `unknown`, never as `main`; evidence only accumulates (a missing field is not a counter-proof); plus a handler-level case pinning `GET /list?kind=unknown` through the HTTP whitelist |
 | `host-client-modules-compat.test.mjs` | `Config` must be a native Schemastery node: mirrors `dsh-client-modules`' `topFields` / `hasSyncedFields` and `dsh-settings`' `new Schema(toJSON())` round trip, and keeps a negative control proving the old hand-written schema shape still throws `object schema has no dict` |
 
@@ -286,7 +286,7 @@ Two of these exist because the corresponding bug actually shipped and was caught
 | `docs/RELEASING.md` | version rules and the release chain |
 | `scripts/release.ps1` | version bump + gate (+ CI pack/release) |
 | `scripts/render-shot.mjs` | regenerates the documentation screenshots |
-| `test/` | the 308-test regression suite |
+| `test/` | the 284-test regression suite |
 
 ## License
 

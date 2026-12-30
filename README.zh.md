@@ -101,7 +101,7 @@ dsh plugin --profile web add dsh-dialogue-cleanup
 - **客户端半（浏览器）** —— `client.js`，单文件 bundle，经
   `window.__ModuleLoader__.load({ id, factory })` 注册，**除 `require("react")` 外零依赖**。
 - **两个入口都是官方 slot，都不碰 DOM：**
-  - `sidebar.workspaces.session.menu.item`，`order: 500` → 单条删除那一项（注：官方 0.4.x 已把内置菜单动作改为 `contextMenus` 数据贡献，第三方旧 React Slot 项统一渲染在内置归档项之前，`order: 500` 只在第三方 Slot 项之间排序）。
+  - `ctx.contextMenus.register`（`id: "session.dialogue-cleanup.delete"`、`target: "session"`、`order: 700`、 `afterContent: true`、`separatorBefore: true`、`danger: true`） → 单条删除动作项，排在官方归档项（`order: 600`、`afterContent`）之后，打开确认弹窗。
   - `settings.section`（`id: dialogue-cleanup`，`order: 25`，排在官方
     `account(-10) / general(0) / models(10) / plugins(15) / agent-presets(20)` 之后）
     → 入口**和**面板。一个注册项 = 设置里的一页，内容渲染在设置面板的**内容列**里。
@@ -254,7 +254,7 @@ node scripts/render-shot.mjs
 > `Could not find '.../test/**/*.test.mjs'`。`scripts/run-tests.mjs` 由 Node 自己枚举
 > `test/*.test.mjs` 再交给 `node --test`，三个版本、两个平台行为一致（CI 已覆盖）。
 
-当前共 **308 条测试 / 19 个文件**（其中 3 条是平台相关用例，每个平台实际跑 305 条）：
+当前共 **284 条测试 / 20 个文件**（无文件符号链接权限的环境下个别平台相关用例允许 `t.skip`；CI 以 `MIN_TESTS=280` / `MIN_TEST_FILES=20` 为下限守门）：
 
 | 套件 | 覆盖 |
 |---|---|
@@ -265,7 +265,8 @@ node scripts/render-shot.mjs
 | `batch-semantics.test.mjs` | 批量语义：去重、`deleted`/`noop`/`refused`/`blocked` 可区分、精确 `retry` 清单、`allComplete` |
 | `audit.test.mjs` | 审计：字段最小化、截断、轮转（含不截断正在写的日志）、并发、路径不可写/越界、禁用、配置边界 |
 | `perf-regression.test.mjs` | 查询性能不退化的语义护栏：冷/热结果逐字段一致、单请求不重复读标题、N 并发只读一次、失败可恢复、指标不泄露标题与 `cwd` |
-| `client.test.mjs` | 注册面、id、不跨包 require |
+| `client.test.mjs` | 注册面、`contextMenus` 数据贡献、id、不跨包 require |
+| `http-integration.test.mjs` | **真实 `node:http` 端到端**：`POST /list` 请求体筛选、超限/慢超时返回 JSON 400（非 `ECONNRESET`）、非 owner Peer 403 |
 | `render.test.mjs` | 组件**真的被渲染**（React 替身）；`titleState` 四种占位必须两两可区分，`empty` 不得复用 `unread` 的措辞；凡是有默认值的筛选维度（`archived` / `kind` / `blank`）都必须真的进到请求 URL —— 只在本地 state 里改的下拉框看着完全正常，却什么都筛不到；空会话条数必须写在**下拉框自己的文字里**（只此一处、用 `hiddenInView`、不得再有重复的提示横条） |
 | `artifacts.test.mjs` | 路径约束、符号链接拒绝、另一种拼写的守卫、`isRealPathInside` 正反断言 |
 | `session-id.test.mjs` | id 校验（不含分隔符与点号） |
@@ -274,7 +275,7 @@ node scripts/render-shot.mjs
 | `ps-script.test.mjs` | Windows PowerShell 5.1 的 BOM / 编码坑 |
 | `project-identity.test.mjs` | 一行的项目身份是**同一个字段**：显示、筛选、下拉选项全部由它派生（有 cwd 用 cwd，否则退回 workspace 路径）；大小写/分隔符变体合并成一个选项 |
 | `transaction-boundary.test.mjs` | 删除与并发的交界：标题读取在途、批量里一条被拒 + 一条非法 id、审计在途/失败、投影缓存三态（正常 / 符号链接 fail-closed / 根路径异常） |
-| `title-async-prototype.test.mjs` | **原型，不是生产路径**：`docs/TITLE-ASYNC-DESIGN.md` 的参考合并状态机，对「可控闸门」的假宿主验证（首屏不阻塞、不卡 pending、旧 token 被拒、已删行不复活、`empty` ≠ `unreadable`） |
+| `title-async-prototype.test.mjs` | **原型，不是生产路径**：`docs/archive/TITLE-ASYNC-DESIGN.md` 的参考合并状态机，对「可控闸门」的假宿主验证（首屏不阻塞、不卡 pending、旧 token 被拒、已删行不复活、`empty` ≠ `unreadable`） |
 | `classification.test.mjs` | 会话**分类三态**：只出现在摘要链路上的行必须回成 `unknown`，绝不能再算主会话；证据只累加不相减（字段缺失不是反证）；另有一条 handler 级用例钉住 `GET /list?kind=unknown` 穿透 HTTP 白名单 |
 | `host-client-modules-compat.test.mjs` | `Config` 必须是原生 Schemastery 节点：复刻 `dsh-client-modules` 的 `topFields` / `hasSyncedFields` 与 `dsh-settings` 的 `new Schema(toJSON())` 往返，并保留「旧式手写 schema 仍会抛 `object schema has no dict`」的负向对照 |
 
@@ -309,7 +310,7 @@ node scripts/render-shot.mjs
 | `docs/RELEASING.md` | 版本号规则与发布链路 |
 | `scripts/release.ps1` | 版本递增 + 门禁（+ CI 打包发布） |
 | `scripts/render-shot.mjs` | 重新生成文档截图 |
-| `test/` | 308 条回归测试 |
+| `test/` | 284 条回归测试 |
 | `VERIFICATION.md` | 完整验收报告 |
 
 ## 关于上游

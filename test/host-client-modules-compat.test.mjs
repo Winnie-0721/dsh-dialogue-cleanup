@@ -116,6 +116,14 @@ test("dsh-settings / client-modules：字段类型、默认值、边界与旧 Co
   assert.deepEqual(resolved, { ...DEFAULTS, auditPath: null });
 });
 
+test("Config：提供本地化 description（zh/en）且 resolveConfig 拒绝未知键", async () => {
+  for (const [key, node] of Object.entries(Config.dict)) {
+    const d = node.meta.description;
+    assert.ok(d && typeof d === "object" && typeof d.zh === "string" && typeof d.en === "string", key + " 必须有 zh/en 说明");
+  }
+  assert.throws(() => resolveConfig({ requireIdle: false }), /未知配置项/);
+});
+
 test("Cordis：~standard.validate 接受合法配置并拒绝越界值", () => {
   const ok = Config["~standard"].validate({ audit: false, rateLimitPerMinute: 0, auditPath: "" });
   assert.equal(ok.issues, undefined);

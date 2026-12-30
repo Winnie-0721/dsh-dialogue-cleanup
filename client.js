@@ -2,11 +2,9 @@
  * dsh-dialogue-cleanup —— 客户端半（浏览器 bundle）。
  *
  * ─── 它注册到哪里 ───────────────────────────────────────────────────────────
- * 1. `sidebar.workspaces.session.menu.item`（kind: list, scope: root）
- *    会话行 ⋮ 菜单里的一项。该项由官方 `dsh-client-ui-workspace` 声明，
- *    现场 `Slots.listSubTree` 已确认它与 pin(100)/rename(200)/fork(300)/archive(400)
- *    同席；我们取 order 500，排在 archive 之后。
- *    该 slot 的 ownerProps 就是行身份：`sessionId` + `displayTitle`（实测 ownerProps 表）。
+ * 1. `ctx.contextMenus.register`（官方菜单数据贡献，target: 'session'）
+ *    在会话行 ⋮ 菜单和右键菜单里贡献「删除此会话」动作项（排在官方 archive=600 之后，
+ *    order: 700）。执行回调打开 shell.overlay 确认弹窗，不自己绘制菜单行 JSX。
  *
  * 2. `shell.overlay`（kind: list, scope: root）
  *    主题化确认弹窗。它是官方的「frame-wide 浮动层」增设位，文档明写可以自取 id 附加。
@@ -23,10 +21,8 @@
  * - factory 无副作用（R-26）：下面只有定义与模块级状态，没有任何注册/定时器/请求。
  *
  * ─── 「运行中」怎么处理 ─────────────────────────────────────────────────────
- * 该 slot 的 ownerProps 只承诺行身份（sessionId / displayTitle）。虽然 standardProps
- * 里有 `useSessionStatus`，但其快照形状未取证 —— 所以**不在客户端猜**：
- * 按钮始终可点，由 Host 端点返回 409 refused，UI 原样展示原因。
- * 这也是主手册 §3.3 给的第二条正路。
+ * 菜单数据贡献拿到行身份（sessionId / displayTitle）；运行状态不在客户端猜，
+ * 由 Host 端点返回 409 refused，UI 原样展示原因。
  */
 
 window.__ModuleLoader__.load({
@@ -36,7 +32,6 @@ window.__ModuleLoader__.load({
     const h = React.createElement;
 
     const NS = "dialogueCleanup";
-    const MENU_SLOT = "sidebar.workspaces.session.menu.item";
     const OVERLAY_SLOT = "shell.overlay";
     const BASE = "/api-ext/dialogue-cleanup";
     /**
@@ -184,6 +179,8 @@ window.__ModuleLoader__.load({
         "error.rate-limited": "删除请求过于频繁。",
         "error.internal": "宿主内部出错。",
         "error.network": "连不上宿主端点，插件可能没有装载成功。",
+        "error.timeout": "等待删除响应超时：服务端可能仍在继续处理这批会话。请先刷新列表核对哪些已删除，再决定是否重试剩余项。",
+        "panel.busyNote": "批量删除已一次性提交给服务端；执行期间请勿关闭窗口，断开连接不会中止服务端已开始的批次。",
         "error.badResponse": "宿主返回了无法识别的响应（HTTP {status}）。",
         "error.retry": "稍后重试。",
         "error.retryAfterStop": "先停止该会话的当前回复，或关闭该会话，然后重试。",
@@ -314,6 +311,8 @@ window.__ModuleLoader__.load({
         "error.rate-limited": "Too many delete requests.",
         "error.internal": "The host failed internally.",
         "error.network": "Cannot reach the host endpoint; the plugin may not have loaded.",
+        "error.timeout": "Timed out waiting for the delete response: the server may still be processing this batch. Refresh the list to check what was deleted before retrying.",
+        "panel.busyNote": "The batch has been submitted to the server in one request. Keep this window open: disconnecting does not cancel a batch already running on the server.",
         "error.badResponse": "The host returned an unrecognized response (HTTP {status}).",
         "error.retry": "Retry in a moment.",
         "error.retryAfterStop": "Stop the session's current reply, or close the session, then retry.",
@@ -496,33 +495,6 @@ window.__ModuleLoader__.load({
    ⚠ 本注释及下面所有注释内都不得出现反引号 —— CSS 在 JS 模板串里，
      一个反引号就提前终止模板串（已因此踩坑多次）。
    ═══════════════════════════════════════════════════════════════════════ */
-
-/* ───────────── 会话行 ⋮ 菜单项 ─────────────
-   官方出处：primitives Menu.module.css 的 .item（菜单里的标准一行）。
-   min-height 34px / padding 6px 8px / radius md / 13px-20px。
-   官方把「悬停换底」与「键盘聚焦换底」做成同一底色且聚焦时去掉默认描边
-   （fill 本身就是聚焦指示），这里照抄。 */
-.dscc-menu-row {
-  display: flex; align-items: center; gap: 6px;
-  width: 100%; box-sizing: border-box;
-  min-height: 34px; padding: 6px 8px; margin: 0; border: 0;
-  border-radius: var(--dsw-radius-md); background: transparent;
-  color: var(--dsw-alias-label-primary);
-  font: inherit; font-size: 13px; line-height: 20px;
-  text-align: left; cursor: pointer;
-}
-.dscc-menu-row:hover:not(:disabled),
-.dscc-menu-row:focus-visible:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
-.dscc-menu-row:focus-visible { outline: none; }
-.dscc-menu-row:disabled { opacity: 0.4; cursor: not-allowed; }
-/* 官方 .itemIcon：14px，颜色走 menu-icon 令牌。 */
-.dscc-menu-row-icon {
-  display: inline-flex; flex: none;
-  width: 14px; height: 14px; align-items: center; justify-content: center;
-  color: var(--dsw-alias-menu-icon);
-}
-/* 官方 .separator：0.5px 高、上下 3px、用 l2（l1 在这张面上几乎看不见）。 */
-.dscc-sep { height: 0.5px; margin: 3px 2px; background: var(--dsw-alias-border-l2); border: 0; }
 
 /* ───────────── 按钮：官方 Button.module.css ─────────────
    md = 36px 高 / radius-md / padding 0 14px / 14px-22px；
@@ -1288,67 +1260,10 @@ window.__ModuleLoader__.load({
       };
     }
 
-    /**
-     * 会话行 ⋮ 菜单项。
-     *
-     * 官方契约（实测 ownerProps）：只拿到行身份 `sessionId` / `displayTitle`。
-     * 渲染一个 `role="menuitem"` 的 button，并用 slot 级 `useMenuOpenState` 关菜单。
-     * `separatorBefore` 的等价物：官方 archive 之后另起一组，用一条分割线在视觉上分组。
-     */
-    function DeleteSessionMenuItem(props) {
-      const { sessionId, displayTitle, useMenuOpenState } = props;
-      useLocaleTick();
-
-      // useMenuOpenState 由 slot 级 hookContext 注入（实测该 slot 的 hookContext = MenuOpenState）。
-      // hook 必须无条件调用。
-      const menuPair = typeof useMenuOpenState === "function" ? useMenuOpenState() : null;
-      const closeMenu = Array.isArray(menuPair) && typeof menuPair[1] === "function" ? menuPair[1] : null;
-      const t = makeTranslator(props.t);
-
-      const onActivate = () => {
-        if (typeof closeMenu === "function") {
-          try {
-            closeMenu(false);
-          } catch {
-            /* 关不掉菜单不阻塞主流程 */
-          }
-        }
-        setDialog({ sessionId, displayTitle, busy: false, result: null, error: null });
-      };
-
-      return h(
-        React.Fragment,
-        null,
-        // 【实测修复 · H1：菜单项必须在**自己的树里**挂样式表。
-        // 原来这里只有分隔线 + 按钮，而 `<style>` 只在 DeleteDialog / 面板里渲染 ——
-        // 所以会话行右侧「⋮」菜单里的「删除」项**完全没有样式**：
-        // 直到打开弹窗或设置页才短暂生效，弹窗一关又没了。
-        // 已用真实渲染取证：菜单项的标签序列是 div,button,svg,path,...,span，不含 style。
-        h(Styles, null),
-        h("div", { className: "dscc-sep", role: "separator", "aria-hidden": "true" }),
-        h(
-          "button",
-          { type: "button", role: "menuitem", className: "dscc-menu-row", onClick: onActivate },
-          h(
-            "svg",
-            {
-              className: "dscc-menu-row-icon",
-              viewBox: "0 0 16 16",
-              "aria-hidden": "true",
-              fill: "none",
-              stroke: "currentColor",
-              strokeWidth: "1.4",
-              strokeLinecap: "round",
-              strokeLinejoin: "round",
-            },
-            h("path", { d: "M2.5 4.5h11" }),
-            h("path", { d: "M6 4.5V3.2h4v1.3" }),
-            h("path", { d: "M4 4.5l.7 8.3h6.6l.7-8.3" }),
-            h("path", { d: "M6.7 7v3.6M9.3 7v3.6" }),
-          ),
-          h("span", null, t("action.delete")),
-        ),
-      );
+    /** 由 contextMenus 数据贡献的 run 回调调用：打开确认弹窗。 */
+    function openDeleteConfirm(sessionId, displayTitle) {
+      if (typeof sessionId !== "string" || sessionId === "") return;
+      setDialog({ sessionId, displayTitle: displayTitle || sessionId, busy: false, result: null, error: null });
     }
 
     /** POST /delete 并做契约解析。 */
@@ -1361,16 +1276,34 @@ window.__ModuleLoader__.load({
       return postDelete({ sessionIds });
     }
 
+    const DELETE_SINGLE_TIMEOUT_MS = 30000;
+    const DELETE_BATCH_TIMEOUT_MS = 300000;
+
     async function postDelete(payload) {
       let response;
+      const isBatch = Array.isArray(payload?.sessionIds);
+      // 单条官方删除最多等待释放超时（秒级）；批量逐条串行可能耗时数十秒，给更长上限并提示断开风险。
+      const timeoutMs = isBatch
+        ? Math.min(DELETE_BATCH_TIMEOUT_MS, 15000 + payload.sessionIds.length * 2000)
+        : DELETE_SINGLE_TIMEOUT_MS;
+      let timeoutTimer = null;
+      let timedOutFlag = false;
+      const controller = typeof AbortController === "function" ? new AbortController() : null;
       try {
+        if (controller) {
+          timeoutTimer = setTimeout(() => { timedOutFlag = true; controller.abort(); }, timeoutMs);
+        }
         response = await fetch(`${BASE}/delete`, {
           method: "POST",
           headers: { "content-type": "application/json" },
+          ...(controller ? { signal: controller.signal } : {}),
           body: JSON.stringify(payload),
         });
       } catch (error) {
-        return { ok: false, error: { code: "network", message: String(error?.message ?? error) } };
+        const timedOut = timedOutFlag || error?.name === "TimeoutError" || error?.name === "AbortError";
+        return { ok: false, error: { code: timedOut ? "timeout" : "network", message: String(error?.message ?? error) } };
+      } finally {
+        if (timeoutTimer !== null) clearTimeout(timeoutTimer);
       }
 
       let body = null;
@@ -1399,7 +1332,7 @@ window.__ModuleLoader__.load({
         code,
         what,
         why: error?.message ?? "",
-        next: code === "refused" ? t("error.retryAfterStop") : t("error.retry"),
+        next: code === "refused" ? t("error.retryAfterStop") : t(code === "timeout" ? "error.timeout" : "error.retry"),
         hint: error?.hint ?? null,
       };
     }
@@ -1791,6 +1724,7 @@ window.__ModuleLoader__.load({
               h("span", { className: "dscc-subject" }, state.displayTitle || state.sessionId),
             ),
             // 批量删除是**一次请求**，没有「已完成几条」的中间状态。
+            isBulk ? h("p", { key: "bulkBusyNote", className: "dscc-warn" }, t("panel.busyNote")) : null,
             isBulk
               ? null
               : h(
@@ -2591,7 +2525,7 @@ window.__ModuleLoader__.load({
       );
     }
 
-    const inject = ["slots", "locale"];
+    const inject = ["slots", "locale", "contextMenus"];
     /**
      * 语言跟随**宿主/插件本体**（而不是浏览器）。
      *
@@ -2698,13 +2632,36 @@ window.__ModuleLoader__.load({
     function apply(ctx) {
       ctx.effect(() => registerDictionaries(ctx), "dialogue-cleanup: locale");
 
-      ctx.effect(
-        () =>
-          ctx.slots.inject(MENU_SLOT, () =>
-            ctx.slots.register({ name: MENU_SLOT, id: "dialogue-cleanup.delete", order: 500 }, DeleteSessionMenuItem),
-          ),
-        "dialogue-cleanup: session menu item",
-      );
+      ctx.effect(() => {
+        const menuService = ctx.contextMenus ?? (typeof ctx.get === "function" ? ctx.get("contextMenus") : undefined);
+        if (menuService === null || menuService === undefined || typeof menuService.register !== "function") {
+          ctx.logger?.warn?.("dialogue-cleanup: contextMenus service unavailable; session menu action not registered");
+          return undefined;
+        }
+        const locale = ctx.locale ?? (typeof ctx.get === "function" ? ctx.get("locale") : undefined);
+        const observe = locale && typeof locale.register === "function" && typeof locale.subscribe === "function" && locale;
+        return menuService.register({
+          id: "session.dialogue-cleanup.delete",
+          target: "session",
+          // 官方内置 order: pin(100) / rename(200) / read-state(250) / fork(300) / id(450) / archive(600, afterContent)。
+          order: 700,
+          ...(observe ? { observe: () => [locale] } : {}),
+          resolve: (target) => {
+            const t = tt;
+            return [
+              {
+                id: "dialogue-cleanup.delete",
+                label: t("action.delete"),
+                separatorBefore: true,
+                afterContent: true,
+                danger: true,
+                failureLabel: tt("error.title"),
+                run: () => openDeleteConfirm(target.sessionId, target.displayTitle),
+              },
+            ];
+          },
+        });
+      }, "dialogue-cleanup: session context menu");
 
       ctx.effect(
         () =>

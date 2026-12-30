@@ -213,10 +213,17 @@ function boot({ navigatorLanguage = "zh-CN", fetchImpl, hostActive = "zh", withB
   if (withBind) locale.bind = () => (key) => `bound:${key}`;
 
   const cleanups = [];
+  const menuContributions = [];
   const ctx = {
     logger: { warn() {}, debug() {}, info() {} },
     slots,
     locale,
+    contextMenus: {
+      register(contribution) {
+        menuContributions.push(contribution);
+        return () => { const i = menuContributions.indexOf(contribution); if (i >= 0) menuContributions.splice(i, 1); };
+      },
+    },
     get: () => undefined,
     effect(callback) {
       const cleanup = callback();
@@ -237,6 +244,13 @@ function boot({ navigatorLanguage = "zh-CN", fetchImpl, hostActive = "zh", withB
     effectCleanups,
     hookStore: react.hookStore,
     byName,
+    triggerDelete(sessionId = "session-abc", displayTitle = "某个会话") {
+      const c = menuContributions.find((x) => x.target === "session");
+      assert.ok(c, "contextMenus session 贡献必须存在");
+      const actions = c.resolve({ sessionId, displayTitle }, new AbortController().signal);
+      const act = actions.find((a) => a.id === "dialogue-cleanup.delete") ?? actions[0];
+      act.run();
+    },
     applyCleanups() {
       for (const fn of cleanups.slice()) if (typeof fn === "function") fn();
     },
@@ -320,63 +334,54 @@ function cascadeWinner(sheet, classList, prop) {
   return hits[hits.length - 1].val;
 }
 
-const MENU_SLOT = "sidebar.workspaces.session.menu.item";
 const OVERLAY_SLOT = "shell.overlay";
 const SECTION_SLOT = "settings.section";
 
-test("渲染：会话行菜单项能渲染出 role=menuitem 的按钮（不抛错）", () => {
-  const app = boot();
-  const entry = app.byName.get(MENU_SLOT);
-  assert.ok(entry, "菜单项必须已注册");
-
+test("contextMenus：注册菜单数据贡献（order 700、排在归档后、label 本地化）", () => {
+  const app = boot({ hostActive: "zh" });
+  const contributions = [];
+  const mod = loadModule(app.React, { navigatorLanguage: "zh-CN" });
+  mod.apply({
+    logger: { warn() {}, debug() {} },
+    slots: { inject(_k, cb) { return cb(); }, register() { return () => {}; } },
+    locale: { register() { return () => {}; }, getLocale: () => ({ active: "zh" }), subscribe() { return () => {}; } },
+    contextMenus: { register(c) { contributions.push(c); return () => {}; } },
+    effect(cb) { return cb(); },
+  });
+  assert.equal(contributions.length, 1);
+  assert.equal(contributions[0].order, 700, "必须排在官方 archive(order 600) 之后");
+  assert.ok(contributions[0].order > 600);
+  const zhActions = contributions[0].resolve({ sessionId: "s", displayTitle: "t" });
+  assert.ok(zhActions[0].label.length > 0 && !zhActions[0].label.includes("action."));
+  app.triggerDelete("s-zh", "中文会话");
   app.beginRender();
-  const tree = app.render(
-    app.React.createElement(entry.component, {
-      sessionId: "session-abc",
-      displayTitle: "某个会话",
-      useMenuOpenState: () => [false, () => {}],
-      t: (key) => key,
-    }),
-  );
-  assert.ok(tree, "必须渲染出树");
+  const overlay = app.byName.get(OVERLAY_SLOT);
+  const tree = app.render(app.React.createElement(overlay.component, {}));
+  assert.ok(tree !== null);
+  assert.match(collectText(tree).join(" "), /中文会话/);
 
-  const tags = collectTags(tree);
-  assert.ok(tags.includes("button"), "必须渲染出一个 button");
-  // Fragment 已被渲染器展开，因此顶层就是 [分隔线, button]
-  const button = tree.find((node) => node.type === "button");
-  assert.ok(button, "必须找到 button 元素");
-  assert.equal(button.props.role, "menuitem", "button 必须带 role=menuitem");
-
-  // 【实测修复 · H1 回归】菜单项必须**自带样式表**。
-  //
-  // 会话行右侧「⋮」菜单在 sidebar 的 slot 里渲染，与设置面板**不共享 React 树**；
-  // 原实现只在 DeleteDialog / 面板里渲染 <Styles>，于是菜单项完全没有样式
-  // （`.dscc-menu-row` / `.dscc-sep` 全部不生效），直到打开弹窗或设置页才短暂生效。
-  // 已用真实渲染取证过：修复前标签序列不含 style。
-  assert.ok(
-    tags.includes("style"),
-    `菜单项必须自带 <style>，否则 .dscc-menu-row 等规则不生效（实际标签：${tags.join(",")}）`,
-  );
-  const styleNode = tree.find((node) => node.type === "style");
-  assert.ok(styleNode, "必须能取到 style 元素");
-  assert.equal(styleNode.props["data-dscc"], "styles", "style 必须带 data-dscc 标记（便于识别与去重）");
-  assert.ok(
-    String(styleNode.children[0]).includes(".dscc-menu-row"),
-    "样式表内容必须包含菜单项用到的 .dscc-menu-row",
-  );
+  const appEn = boot({ hostActive: "en" });
+  appEn.triggerDelete("s-en", "English session");
+  appEn.beginRender();
+  const treeEn = appEn.render(appEn.React.createElement(appEn.byName.get(OVERLAY_SLOT).component, {}));
+  assert.match(collectText(treeEn).join(" "), /English session/);
 });
 
-test("渲染：useMenuOpenState 缺席时菜单项仍能渲染（优雅降级）", () => {
+test("contextMenus：缺失 contextMenus 服务时优雅降级，不影响设置页与确认框", () => {
   const app = boot();
-  const entry = app.byName.get(MENU_SLOT);
-  app.beginRender();
-  // 官方契约承诺注入 useMenuOpenState，但要防它缺失时整行崩掉
-  const tree = app.render(
-    app.React.createElement(entry.component, { sessionId: "s1", displayTitle: "t" }),
-  );
-  assert.ok(tree);
-  assert.ok(collectTags(tree).includes("button"));
+  assert.doesNotThrow(() => {
+    const { slots } = makeSlots();
+    const mod = loadModule(app.React, { navigatorLanguage: "zh-CN" });
+    mod.apply({
+      logger: { warn() {}, debug() {}, info() {} },
+      slots,
+      locale: { register() { return () => {}; }, getLocale: () => ({ active: "zh" }), subscribe() { return () => {}; } },
+      effect(cb) { return cb(); },
+    });
+  });
+  assert.ok(app.byName.get(SECTION_SLOT));
 });
+
 
 test("渲染：确认弹窗在无状态时返回 null，有状态时渲染 dialog", () => {
   const app = boot();
@@ -391,19 +396,8 @@ test("渲染：确认弹窗在无状态时返回 null，有状态时渲染 dialo
     "没有待确认操作时必须渲染 null",
   );
 
-  // 2) 打开确认框：通过菜单项的点击处理器触发模块级 dialog 状态
-  const menu = app.byName.get(MENU_SLOT);
-  app.beginRender();
-  const menuTree = app.render(
-    app.React.createElement(menu.component, {
-      sessionId: "session-abc",
-      displayTitle: "某个会话",
-      useMenuOpenState: () => [false, () => {}],
-      t: (key) => key,
-    }),
-  );
-  const button = menuTree.find((node) => node.type === "button");
-  button.props.onClick(); // 触发 setDialog
+  // 2) 打开确认框：通过 contextMenus 动作的 run 回调触发模块级 dialog 状态
+  app.triggerDelete("session-abc", "某个会话");
 
   app.beginRender();
   const dialogTree = app.render(app.React.createElement(entry.component, {}));
@@ -483,18 +477,8 @@ test("弹窗置顶：打开时必须 showModal()、关闭时必须 close()（行
     removeEventListener() {},
   };
 
-  // 打开对话框：先用菜单项触发模块级 dialog 状态。
-  const menu = app.byName.get(MENU_SLOT);
-  app.beginRender();
-  const menuTree = app.render(
-    app.React.createElement(menu.component, {
-      sessionId: "session-abc",
-      displayTitle: "某个会话",
-      useMenuOpenState: () => [false, () => {}],
-      t: (key) => key,
-    }),
-  );
-  menuTree.find((node) => node.type === "button").props.onClick();
+  // 打开对话框：通过 contextMenus 动作触发模块级 dialog 状态。
+  app.triggerDelete("session-abc", "某个会话");
 
   // 渲染 overlay：拿到真实 dialog 元素，把 ref 指向我们的桩。
   app.beginRender();

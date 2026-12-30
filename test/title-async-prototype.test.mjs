@@ -3,7 +3,7 @@
  *
  * ⚠️ 这是原型，不是生产实现，也**不是真实 DSH 验证**。
  *
- * 本文件把 docs/TITLE-ASYNC-DESIGN.md 里的返回契约与合并状态机实现成一个
+ * 本文件把 docs/archive/TITLE-ASYNC-DESIGN.md 里的返回契约与合并状态机实现成一个
  * 独立的小状态机（只活在本测试文件内，不 import lib/ 的任何代码，也不修改生产代码），
  * 然后用一个「可控闸门」的假宿主逐条验证设计文档 §4 的不变式（A1/A3/A4/A5/A6/A7）。
  *
@@ -14,7 +14,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 // ─────────────────────────────────────────────────────────────
-// 原型：标题异步合并状态机（docs/TITLE-ASYNC-DESIGN.md §2/§3）
+// 原型：标题异步合并状态机（docs/archive/TITLE-ASYNC-DESIGN.md §2/§3）
 // ─────────────────────────────────────────────────────────────
 
 /**
