@@ -2,6 +2,19 @@
 
 > 更早版本变更记录见 [docs/archive/CHANGELOG-historical.md](docs/archive/CHANGELOG-historical.md) 或 GitHub Releases。
 
+## 1.3.1
+
+### 修复：删除后侧栏残留「未分组」
+
+- 根因：官方 `workspaceRegistry.deleteSession` 删除未驻留内存的会话时不会触发 `session/disposed`、不下发 `api-session/removed`，仅移除工作区归属；客户端 `sessions.list` 仍保留旧行而 `ui-workspace` 从不主动拉全量，旧行便落入侧栏「未分组」。
+- 修复：客户端在单条/批量删除成功后自动调用宿主官方 `sessions.refresh()` 拉取最新会话基线，同步移除侧栏幽灵行并强制刷新本插件面板列表；面板「刷新」按钮同样接入官方 `sessions.refresh()`。
+
+### 冗余代码清理与发布包瘦身
+
+- 删除迁移官方删除协议后遗留的手工目录删除死函数 `removeArtifacts` / `removeArtifactsWithFs` 与死导出、`value.runtime` 死字段、恒 0/恒空字段及 5 个零读取能力键、17 个零引用文案 key；同步更新死函数测试与变异测试锚点（N1–N4 改锚到投影缓存回退清理路径，保持 `survived=0`）。
+- 修正误导文案（批量降级不再显示「只删了磁盘」、noop 改为「该会话已不存在」、批量失败明细展示 `sessionId` 与截断提示）；下线 `confirmInUi` 与 `clearRegistryRecords` 两个不生效的配置开关（老 `cordis.patch.yml` 残留时自动剥离并告警，不报错、不在设置表单显示）。
+- 移除只测自造原型的测试文件与本地草稿；登记 `bench:list` / `bench:real` / `verify:official` / `shots` 脚本；CHANGELOG 更早历史移入 `docs/archive/CHANGELOG-historical.md`，发布包解包体积减少约 23%（条目数保持 18 个）。
+
 ## 1.3.0
 
 ### 新增与变更摘要
