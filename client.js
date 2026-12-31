@@ -68,7 +68,7 @@ window.__ModuleLoader__.load({
         "done.auditOff": "审计：未开启",
         "done.auditFailed": "审计写入失败：{error}",
         "done.partial": "注意：删除已完成但有降级步骤（详见降级列表），请核对上方信息。",
-        "done.reloadHint": "侧栏会话行随官方会话生命周期事件移除；若界面仍显示旧行，刷新页面即可同步。",
+        "done.reloadHint": "已自动同步侧栏会话列表；若个别人工驻留的行仍短暂显示，重开窗口或稍后刷新即可。",
 
 
         "done.close": "关闭",
@@ -184,7 +184,7 @@ window.__ModuleLoader__.load({
         "done.auditOff": "Audit: disabled",
         "done.auditFailed": "Audit write failed: {error}",
         "done.partial": "Note: deleted, but some cleanup steps were degraded (see details above).",
-        "done.reloadHint": "Sidebar rows disappear with the official session lifecycle events; reload the page if a stale row lingers.",
+        "done.reloadHint": "Sidebar session list has been synced automatically; if a lingering row still shows, reload shortly to clear it.",
 
 
         "done.close": "Close",
@@ -397,6 +397,9 @@ window.__ModuleLoader__.load({
      * 弹窗在 shell.overlay、面板在 main，两者不共享 React 树，所以用模块级计数器通信。
      */
     let reloadSignal = 0;
+    let sessionsService = null;
+    // 面板删除后的刷新信号需附带 forceRefresh=true，确保不走 Host 在途语料合并。
+    let pendingForceReload = false;
     const reloadListeners = [];
     function setReloadSignal(updater) {
       reloadSignal = typeof updater === "function" ? updater(reloadSignal) : updater;
@@ -408,6 +411,45 @@ window.__ModuleLoader__.load({
         }
       }
     }
+    /**
+     * 调宿主客户端官方 sessions.refresh() 同步侧栏会话目录。
+     * 根因：官方 deleteSession 删除未驻留内存的会话时不会触发 session/disposed，
+     * 也就不会下发 api-session/removed；工作区归属虽已移除，但客户端 sessions.list
+     * 仍保留旧行，groupByWorkspace 便把它归入「未分组」。调用官方 refresh() 拉全量基线，
+     * 由官方 mergeOrderedBaseline 把已不在服务端的 id 从列表中移除。
+     */
+    async function refreshHostSessions() {
+      const svc = sessionsService;
+      if (svc === null || typeof svc.refresh !== "function") return false;
+      try {
+        await svc.refresh();
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    /**
+     * 删除完成后同步侧栏 + 面板。删除可能刚结束、宿主写入锁与派生索引仍在收尾，
+     * 若 refresh 后仍有目标行残留，做一次短延迟复核刷新（只调官方 refresh，不改私有 store）。
+     */
+    function syncAfterDelete(deletedIds) {
+      const targetIds = Array.isArray(deletedIds) ? deletedIds.filter((id) => typeof id === "string" && id !== "") : [];
+      const runSync = async (attempt) => {
+        const ok = await refreshHostSessions();
+        if (!ok) return;
+        if (attempt >= 2 || targetIds.length === 0) return;
+        const snap = sessionsService?.list?.getSnapshot?.();
+        const byId = snap?.byId ?? {};
+        const lingering = targetIds.some((id) => Object.prototype.hasOwnProperty.call(byId, id) && !byId[id]?.retainedBy?.mainView);
+        if (lingering) {
+          await new Promise((resolve) => setTimeout(resolve, 600));
+          return runSync(attempt + 1);
+        }
+      };
+      return runSync(1);
+    }
+
     function useReloadSignal() {
       const [value, setValue] = React.useState(reloadSignal);
       React.useEffect(() => {
@@ -1467,7 +1509,10 @@ window.__ModuleLoader__.load({
         if (ids.length === 1) {
           const only = await requestDelete(ids[0]);
           if (only.ok === true) {
-            setDialog({ ...state, busy: false, result: only.value ?? {}, error: null });
+            const val = only.value ?? {};
+            const syncPromise = syncAfterDelete(val.deletedIds ?? [val.sessionId ?? ids[0]]);
+            const synced = await Promise.race([syncPromise, new Promise((r) => setTimeout(() => r(false), 2500))]);
+            setDialog({ ...state, busy: false, result: { ...val, sidebarSynced: synced }, error: null });
           } else {
             setDialog({ ...state, busy: false, result: null, error: only.error ?? { code: "internal" } });
           }
@@ -1479,11 +1524,16 @@ window.__ModuleLoader__.load({
         const body = await requestDeleteMany(ids);
         if (body.ok === true) {
           const value = body.value ?? {};
+          const outcomes = Array.isArray(value.outcomes) ? value.outcomes : [];
+          const deletedIds = outcomes.flatMap((o) => (Array.isArray(o.value?.deletedIds) ? o.value.deletedIds : (o.outcome === "deleted" ? [o.sessionId] : [])));
+          const syncPromise = syncAfterDelete(deletedIds);
+          const synced = await Promise.race([syncPromise, new Promise((r) => setTimeout(() => r(false), 4000))]);
           setDialog({
             ...state,
             busy: false,
             error: null,
             result: {
+              sidebarSynced: synced,
               bulk: true,
               total: value.total ?? ids.length,
               ok: value.ok ?? 0,
@@ -1902,11 +1952,13 @@ window.__ModuleLoader__.load({
       // `result` 恒为 null：所有 `busy !== null` 的禁用条件、进度文字、
       // 结果条全都不可能触发。一并删掉，避免「看着是活的」的假象。
       const [reloadTick, setReloadTick] = React.useState(0);
-      const [forceRefresh, setForceRefresh] = React.useState(false);
       // 行菜单 / 批量弹窗删完后会推一个模块级信号；面板据此自动刷新。
       const externalReload = useReloadSignal();
       React.useEffect(() => {
-        if (externalReload > 0) setReloadTick((n) => n + 1);
+        if (externalReload > 0) {
+          pendingForceReload = true;
+          setReloadTick((n) => n + 1);
+        }
       }, [externalReload]);
 
       // 防抖后的查询词：输入框用本地 state，请求用防抖值，避免每敲一个字打一次端点。
@@ -1936,9 +1988,9 @@ window.__ModuleLoader__.load({
         };
         if (params.running === "running") request.running = true;
         else if (params.running === "idle") request.running = false;
-        if (forceRefresh) {
+        if (pendingForceReload) {
           request.refresh = true;
-          setForceRefresh(false);
+          pendingForceReload = false;
         }
 
         fetchList(request).then((body) => {
@@ -2066,7 +2118,7 @@ window.__ModuleLoader__.load({
               type: "button",
               className: "dscc-btn",
               disabled: state.status === "loading",
-              onClick: () => { setForceRefresh(true); setReloadTick((n) => n + 1); },
+              onClick: () => { void refreshHostSessions(); pendingForceReload = true; setReloadTick((n) => n + 1); },
             },
             state.status === "loading" ? t("panel.refreshing") : t("panel.refresh"),
           ),
@@ -2465,7 +2517,7 @@ window.__ModuleLoader__.load({
       );
     }
 
-    const inject = ["slots", "locale", "contextMenus"];
+    const inject = ["slots", "locale", "contextMenus", "sessions"];
     /**
      * 语言跟随**宿主/插件本体**（而不是浏览器）。
      *
@@ -2571,6 +2623,8 @@ window.__ModuleLoader__.load({
 
     function apply(ctx) {
       ctx.effect(() => registerDictionaries(ctx), "dialogue-cleanup: locale");
+      // sessions 在 module.inject 中声明为硬依赖；删除成功后用它的官方 refresh() 同步侧栏会话目录。
+      sessionsService = ctx.sessions ?? null;
 
       ctx.effect(() => {
         // contextMenus 在 inject 中硬依赖，服务就绪后才会执行 apply，无需不可达的降级分支。

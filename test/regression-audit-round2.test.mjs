@@ -384,3 +384,53 @@ test("结果文案回归：批量降级不再误导为「只删了磁盘」，no
   assert.ok(src.includes("failure.sessionId ? failure.sessionId"), "批量失败明细必须展示对应 sessionId");
   assert.ok(src.includes("panel.failuresTruncated"), "失败超过 8 条时必须提示只显示前 8 条");
 });
+
+test("删除后侧栏刷新：真实执行确认弹窗 run() 会调用官方客户端 sessions.refresh()", async () => {
+  const { readFileSync: rf } = await import("node:fs");
+  const pkg = JSON.parse(rf(new URL("../package.json", import.meta.url), "utf8"));
+  assert.ok(pkg.dsh.client.inject.includes("@deepseek-ai/dsh-api-session-controller"), "dsh.client.inject 必须预加载 session-controller 客户端模块");
+  const src = rf(new URL("../client.js", import.meta.url), "utf8");
+
+  // 极简带 state 槽位的 React 替身，足以执行 DeleteDialog 渲染 + 点击「永久删除」回调。
+  const hookStates = []; let hookIdx = 0; const effects = [];
+  const ReactStub = {
+    createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat(Infinity).filter((x) => x !== null && x !== undefined && x !== false && x !== true) }),
+    useState: (init) => { const i = hookIdx++; if (!(i in hookStates)) hookStates[i] = typeof init === "function" ? init() : init; return [hookStates[i], (v) => { hookStates[i] = typeof v === "function" ? v(hookStates[i]) : v; }]; },
+    useEffect: (fn, deps) => { effects.push({ fn, deps }); },
+    Fragment: Symbol("Fragment"),
+  };
+  let definition = null; let refreshCalls = 0;
+  const fakeWin = { __ModuleLoader__: { load: (d) => { definition = d; } } };
+  new Function("window", "require", "fetch", "document", "URLSearchParams", src)(fakeWin, () => ReactStub, async (url, init) => {
+    if (String(url).endsWith("/delete") && init?.method === "POST") {
+      return { status: 200, json: async () => ({ ok: true, value: { sessionId: "del-a", deletedIds: ["del-a", "del-a-sub"], deletedCount: 2, cacheFiles: 1, audit: { ok: true, path: "C:\logs\a.jsonl" } } }) };
+    }
+    return { status: 200, json: async () => ({ ok: true, value: { items: [], total: 0, page: { page: 1, pageSize: 50, pages: 1 } } }) };
+  }, { addEventListener() {}, removeEventListener() {}, activeElement: null }, URLSearchParams);
+
+  const entries = []; let menuDef = null;
+  const ctx = {
+    logger: { warn() {}, debug() {} },
+    contextMenus: { register: (d) => { menuDef = d; return () => {}; } },
+    sessions: { refresh: async () => { refreshCalls++; }, list: { getSnapshot: () => ({ byId: {} }) } },
+    locale: { register: () => () => {}, getLocale: () => ({ active: "zh" }), subscribe: () => () => {} },
+    slots: { inject: (_k, cb) => cb(), register: (o, comp) => { entries.push({ o, comp }); return () => {}; } },
+    effect: (cb) => cb(),
+  };
+  const mod = definition.factory(() => ReactStub);
+  assert.ok(mod.inject.includes("sessions"), "module.inject 必须包含 sessions");
+  mod.apply(ctx);
+  // 打开单条确认弹窗
+  const item = menuDef.resolve({ sessionId: "del-a", displayTitle: "标题A" }).find((m) => m.id === "dialogue-cleanup.delete");
+  item.run();
+  const Dialog = entries.find((e) => e.o.name === "shell.overlay").comp;
+  // 渲染一次取到 footer 的「永久删除」按钮，触发其 onClick（run 内部自带 async）
+  const findButtons = (n, acc = []) => { if (!n || typeof n !== "object") return acc; if (Array.isArray(n)) { n.forEach((x) => findButtons(x, acc)); return acc; } if (n.type === "button") acc.push(n); findButtons(n.children, acc); return acc; };
+  hookIdx = 0; effects.length = 0;
+  let tree = Dialog({});
+  const okBtn = findButtons(tree).find((b) => typeof b.props?.className === "string" && b.props.className.includes("dscc-btn-danger"));
+  assert.ok(okBtn, "确认框必须有「永久删除」按钮");
+  okBtn.props.onClick();
+  await new Promise((r) => setTimeout(r, 60));
+  assert.ok(refreshCalls >= 1, "删除成功后必须至少调用一次官方 sessions.refresh()，实际调用次数=" + refreshCalls);
+});

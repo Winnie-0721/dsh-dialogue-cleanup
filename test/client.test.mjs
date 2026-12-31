@@ -105,7 +105,7 @@ test("client.js：factory 是纯的 —— 调用它不产生任何注册（R-26
   assert.equal(typeof module.apply, "function");
   assert.equal(registered.length, 0, "factory 阶段不得注册 slot");
   assert.equal(injected.length, 0, "factory 阶段不得 inject slot");
-  assert.deepEqual(module.inject, ["slots", "locale", "contextMenus"]);
+  assert.deepEqual(module.inject, ["slots", "locale", "contextMenus", "sessions"]);
 
   // 组件必须是函数（React 组件），不是 DOM 节点
   void slots;

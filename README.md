@@ -161,7 +161,7 @@ fakes `api-session/removed` broadcasts. Deletion delegates to the Host's public
 3. **Projection-cache cleanup** — borrows the already-open official storage domain `storageDomain.get('session_projcache').table('sessions')` and calls `deleteMany` on all confirmed `deletedIds` (including cascaded descendants), removing both in-memory table rows and on-disk JSON files. It never opens or closes the domain of the host. Only when the domain is unavailable does it fall back to guarded file deletion (covering all `deletedIds`, with alternate-spelling guards and symlink/real-path checks). In a batch, cache cleanup runs once over the de-duplicated `deletedIds` union after the loop.
 4. **Write an audit line** — `<DSH_HOME>/logs/dialogue-cleanup.jsonl`.
 
-**Error mapping**: official error classes map to `origin-refused` (409), `unsupported-backend` (409), `release-timeout` (409), `session-owned` (409), `delete-failed` (500); an unknown session maps to an idempotent `noop` (`nothingDeleted: true`). The plugin never emits `api-session/removed` manually to hide sidebar rows — rows disappear via official session lifecycle events.
+**Error mapping**: official error classes map to `origin-refused` (409), `unsupported-backend` (409), `release-timeout` (409), `session-owned` (409), `delete-failed` (500); an unknown session maps to an idempotent `noop` (`nothingDeleted: true`). The plugin never emits `api-session/removed` manually. Deleting a session that is not resident in memory does not make the host emit `api-session/removed` (only its workspace membership is removed), which otherwise leaves the row in the client's session catalog under "Ungrouped". After a successful delete, the client therefore calls the host's official client `sessions.refresh()` to pull a fresh session baseline and remove ghost rows, and force-refreshes this plugin's panel list.
 
 **Permissions & origin**: all three routes (`delete`, `list`, `status`) require `peer.principal.kind === 'owner'` in addition to origin checks (non-owner gets 403 `forbidden`), and `POST /list` parses its JSON body.
 
@@ -279,7 +279,7 @@ npm run verify:official     # isolated official-host acceptance (requires local 
 > `test/*.test.mjs` itself and hands the list to `node --test`, so all three Node versions
 > and both platforms behave identically (covered by CI).
 
-The suites are currently **287 tests across 20 files** (some platform-specific symlink cases may skip without privileges; counts above the CI floor `MIN_TESTS=260` / `MIN_TEST_FILES=20` are asserted in CI):
+The suites are currently **288 tests across 20 files** (some platform-specific symlink cases may skip without privileges; counts above the CI floor `MIN_TESTS=260` / `MIN_TEST_FILES=20` are asserted in CI):
 
 | Suite | Covers |
 |---|---|

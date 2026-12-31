@@ -136,7 +136,7 @@ dsh plugin --profile web add dsh-dialogue-cleanup
 3. **补删派生投影缓存** —— 借用宿主已打开的官方存储域 `storageDomain.get('session_projcache').table('sessions')` 对全部确认删除的 `deletedIds`（含级联后代）调 `deleteMany`，同时清掉内存表行与磁盘 JSON 文件（绝不 `open`/`close` 宿主域）。仅当域表不可用时才回退到带路径/符号链接与对偶拼写守卫的文件补删（同样覆盖全部 `deletedIds`）。批量删除在整批循环结束后把全部 `deletedIds` 去重汇总，统一清理一次缓存。
 4. **写审计日志** —— `<DSH_HOME>/logs/dialogue-cleanup.jsonl`。
 
-**错误映射**：官方错误类会映射为明确 HTTP 状态码与业务码：`origin-refused`（409）、`unsupported-backend`（409）、`release-timeout`（409）、`session-owned`（409）、`delete-failed`（500）；会话不存在映射为幂等 `noop`（`nothingDeleted: true`）。插件绝不向 `api-session/removed` 手动发事件来隐藏侧栏行——侧栏行只随官方会话生命周期事件移除。
+**错误映射**：官方错误类会映射为明确 HTTP 状态码与业务码：`origin-refused`（409）、`unsupported-backend`（409）、`release-timeout`（409）、`session-owned`（409）、`delete-failed`（500）；会话不存在映射为幂等 `noop`（`nothingDeleted: true`）。插件绝不向 `api-session/removed` 手动发事件。官方删除未驻留内存的会话时宿主不会下发 `api-session/removed`（仅工作区归属被移除），若客户端会话目录不刷新，旧行会落入侧栏「未分组」；因此客户端在删除成功后主动调用宿主官方客户端 `sessions.refresh()` 拉取最新会话基线，自动移除侧栏幽灵行，同时强制刷新本插件面板列表。
 
 **权限与同源**：HTTP 路由（`/api-ext/dialogue-cleanup/{delete,list,status}`）除了同源检查，还强制校验 `peer.principal.kind === 'owner'`，非 owner 一律 403 `forbidden`。`POST /list` 会真正解析 JSON 请求体。
 
@@ -278,7 +278,7 @@ npm run verify:official     # 官方协议隔离验收（需本机安装对应�
 > `Could not find '.../test/**/*.test.mjs'`。`scripts/run-tests.mjs` 由 Node 自己枚举
 > `test/*.test.mjs` 再交给 `node --test`，三个版本、两个平台行为一致（CI 已覆盖）。
 
-当前共 **287 条测试 / 20 个文件**（无文件符号链接权限的环境下个别平台相关用例允许 `t.skip`；CI 以 `MIN_TESTS=260` / `MIN_TEST_FILES=20` 为下限守门）：
+当前共 **288 条测试 / 20 个文件**（无文件符号链接权限的环境下个别平台相关用例允许 `t.skip`；CI 以 `MIN_TESTS=260` / `MIN_TEST_FILES=20` 为下限守门）：
 
 | 套件 | 覆盖 |
 |---|---|
