@@ -10,6 +10,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg" /></a>
   <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="DeepSeek Harness 0.4.0-0 ~ 0.5.0-0" src="https://img.shields.io/badge/DeepSeek%20Harness-%3E%3D0.4.0--0%20%3C0.5.0--0-blue" /></a>
   <a href="https://dsh-plugin.org/plugins/winnie-0721/dsh-dialogue-cleanup"><img alt="Listed on dsh-plugin.org" src="https://dsh-plugin.org/badges/listed.svg" /></a>
+  <a href="https://awesome-dsh-plugin.com/p/Winnie-0721/dsh-dialogue-cleanup/"><img alt="awesome · DSH plugin" src="https://awesome-dsh-plugin.com/badge.svg" /></a>
 </p>
 
 <p align="center"><strong>在运行中的 DeepSeek Harness Web 界面里删掉会话 —— 不用重启，也不用离开当前窗口。</strong></p>
