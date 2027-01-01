@@ -1275,7 +1275,11 @@ test("布局 CSS：筛选和会话随容器宽度重排，行内容可省略", a
   assert.match(sheet, /\.dscc-field\s*\{[^}]*min-width:\s*0[^}]*flex-direction:\s*column/);
   assert.match(sheet, /\.dscc-field-label\s*\{[^}]*white-space:\s*nowrap/);
   assert.doesNotMatch(sheet, /text-align-last:\s*justify/, "短标签保持自然字距");
-  const narrow = sheet.slice(sheet.indexOf("@container (max-width: 620px)"));
+  const compact = sheet.indexOf("@container (min-width: 520px) and (max-width: 835px)");
+  const stacked = sheet.indexOf("@container (width < 520px)");
+  assert.ok(compact >= 0 && stacked > compact);
+  assert.match(sheet.slice(compact, stacked), /\.dscc-preset-short\s*\{\s*display:\s*inline/);
+  const narrow = sheet.slice(stacked);
   assert.match(narrow, /\.dscc-filters-search\s*\{\s*grid-column:\s*1 \/ -1/);
   assert.match(narrow, /\.dscc-filters-grid\s*\{[^}]*repeat\(2, minmax\(0, 1fr\)\)/);
   assert.match(narrow, /\.dscc-row\s*\{[^}]*grid-template-areas:\s*"check main side" "check time side"/);
@@ -1638,6 +1642,22 @@ test("CLEAN-01 快捷预设 UI：点击胶囊发送 preset 参数且不自动勾
   app.applyCleanups();
 });
 
+function makePanelRenderer(app, slot = SECTION_SLOT) {
+  return () => {
+    app.beginRender();
+    const root = app.render(app.React.createElement(app.byName.get(slot).component, {}));
+    app.flushEffects();
+    const nodes = [];
+    function walk(node) {
+      if (!node || typeof node !== "object") return;
+      nodes.push(node);
+      for (const child of node.children ?? []) walk(child);
+    }
+    walk(root);
+    return (cls) => nodes.filter((node) => node.props?.className?.split(" ").includes(cls));
+  };
+}
+
 test("折叠筛选、全选与刷新时的行保护", async () => {
   let refreshed = false;
   const app = boot({
@@ -1656,19 +1676,7 @@ test("折叠筛选、全选与刷新时的行保护", async () => {
       }),
     }),
   });
-  const render = () => {
-    app.beginRender();
-    const root = app.render(app.React.createElement(app.byName.get(SECTION_SLOT).component, {}));
-    app.flushEffects();
-    const nodes = [];
-    function walk(node) {
-      if (!node || typeof node !== "object") return;
-      nodes.push(node);
-      for (const child of node.children ?? []) walk(child);
-    }
-    walk(root);
-    return (cls) => nodes.filter((node) => node.props?.className?.split(" ").includes(cls));
-  };
+  const render = makePanelRenderer(app);
   render();
   await new Promise((resolve) => setTimeout(resolve, 0));
   let find = render();
@@ -1704,11 +1712,80 @@ test("折叠筛选、全选与刷新时的行保护", async () => {
   app.applyCleanups();
 });
 
+test("CLEAN-04 统计占用开关、分页、大小排序与已选日志汇总", async () => {
+  const requests = [];
+  const app = boot({ fetchImpl: async (url) => {
+    const query = new URL(url, "http://local").searchParams;
+    requests.push(query);
+    const on = query.get("includeSize") === "true";
+    const bytes = 5 * 1024 * 1024;
+    const items = [bytes, null, 0].map((sizeBytes, index) => ({
+      sessionId: "sz" + index, title: "会话" + index, titleState: "ready",
+      running: false, deletable: true, sizeBytes: on ? sizeBytes : null,
+    }));
+    return {
+      status: 200,
+      json: async () => ({
+        ok: true, value: {
+          total: 53, page: { page: Number(query.get("page")), pageSize: 50, pages: 2 }, items,
+          sizes: on
+            ? { supported: true, requested: true, measuredCount: 2, unknownCount: 1, knownTotalBytes: bytes }
+            : { requested: false },
+        },
+      }),
+    };
+  } });
+  const render = makePanelRenderer(app);
+  async function settle() {
+    render();
+    await new Promise((resolve) => setImmediate(resolve));
+    return render();
+  }
+  let find = await settle();
+  const toggle = () => find("dscc-size-toggle")[0].props.onClick();
+  assert.equal(find("dscc-row-size").length, 0);
+  assert.equal(requests.at(-1).has("includeSize"), false);
+  find("dscc-panel-pager")[0].children.find((n) => collectText(n).includes("下一页")).props.onClick();
+  find = await settle();
+  toggle();
+  find = await settle();
+  assert.equal(requests.at(-1).get("page"), "2", "显示大小应保留当前页");
+  assert.equal(requests.at(-1).get("includeSize"), "true");
+  assert.equal(find("dscc-size-toggle")[0].props["aria-pressed"], true);
+  assert.deepEqual(find("dscc-row-size").map((n) => collectText(n).join("")), ["5.0 MB", "—", "0 B"]);
+  assert.match(collectText(find("dscc-panel-size-summary")).join(""), /5\.0 MB.*未知 1 条/);
+  find("dscc-select-page")[0].props.onClick();
+  find = render();
+  assert.match(collectText(find("dscc-selected-size")).join(""), /5\.0 MB.*1 条未知/);
+  toggle();
+  find = await settle();
+  assert.equal(find("dscc-row-size").length, 0);
+  assert.equal(find("dscc-panel-size-summary").length, 0);
+  assert.equal(requests.at(-1).has("includeSize"), false);
+  assert.equal(requests.at(-1).get("page"), "2");
+
+  find("dscc-selector").find((n) => n.props["aria-label"] === "排序").props.onClick();
+  find = render();
+  find("dscc-menu-item").find((n) => collectText(n).includes("占用最大")).props.onClick();
+  find = await settle();
+  assert.equal(requests.at(-1).get("sort"), "size");
+  assert.equal(requests.at(-1).get("includeSize"), "true");
+  assert.equal(requests.at(-1).get("page"), "1");
+  assert.equal(find("dscc-row-size").length, 3);
+  toggle();
+  find = await settle();
+  assert.equal(requests.at(-1).get("sort"), "activity");
+  assert.equal(find("dscc-row-size").length, 0);
+  app.applyCleanups();
+});
+
 test("级联预览：后端延迟 50ms 返回也必须收敛到预览结果，不得被 effect cleanup 自取消卡在 loading", async () => {
+  let calls = 0;
   const app = boot({
     fetchImpl: async (url) => {
       const u = String(url);
       if (u.endsWith("/preview")) {
+        calls++;
         await new Promise((r) => setTimeout(r, 50));
         return {
           status: 200,
@@ -1738,6 +1815,7 @@ test("级联预览：后端延迟 50ms 返回也必须收敛到预览结果，�
   let tree = paint(); app.flushEffects();
 
   const bodyText = collectText(tree).join(' ');
+  assert.equal(calls, 1, '重渲染不应重复请求同一次预览');
   assert.doesNotMatch(bodyText, /正在核对级联影响/, `预览结果回来后绝不能仍卡在 loading，实际：${bodyText}`);
   assert.match(bodyText, /预计删除 2 条/, '必须展示真实的级联预览结果');
   const okBtn = (function findDanger(n) {
@@ -1783,7 +1861,7 @@ test("级联预览：预览失败后点「重试预览」按钮能重新请求�
   await new Promise((r) => setTimeout(r, 40));
   app.flushEffects();
   let tree = paint(); app.flushEffects();
-  assert.ok(collectText(tree).join(' ').includes('重试预览') || previewCalls >= 1, '首次失败应显示重试入口或已发起请求');
+  assert.ok(collectText(tree).includes('重新核对预览'), '首次失败应显示重试入口');
   const retryBtn = (function findRetry(n) {
     if (!n || typeof n !== 'object') return null;
     if (n.type === 'button' && n.props?.className?.includes('dscc-btn-small') && /重|核|Retry/i.test(collectText(n).join(''))) return n;
@@ -1800,5 +1878,47 @@ test("级联预览：预览失败后点「重试预览」按钮能重新请求�
   const txt = collectText(tree).join(' ');
   assert.match(txt, /预计删除 1 条/, '重试成功后必须显示真实预览结果');
   assert.doesNotMatch(txt, /正在核对级联影响/, '重试成功后不得卡在 loading');
+  app.applyCleanups();
+});
+
+test("级联预览：关闭后重开同一会话必须刷新，迟到响应不得覆盖新结果", async () => {
+  const requests = [];
+  const app = boot({ fetchImpl: (url, init) => new Promise((resolve) => {
+    requests.push({ url, ids: JSON.parse(init.body).sessionIds, resolve });
+  }) });
+  const render = makePanelRenderer(app, OVERLAY_SLOT);
+  const open = () => {
+    app.triggerDelete("session-abc", "重复打开");
+    render();
+    return render();
+  };
+  const close = (find) => {
+    find("dscc-card-close")[0].props.onClick();
+    render();
+  };
+  const respond = async (index, value) => {
+    requests[index].resolve({ status: 200, json: async () => ({ ok: true, value }) });
+    await new Promise((resolve) => setImmediate(resolve));
+    return render();
+  };
+  const ready = {
+    roots: ["session-abc"], rootCount: 1, descendantCount: 0, totalCount: 1,
+    descendants: [], pinnedDescendants: [], nonCascadeChildren: [], skipped: [],
+  };
+
+  close(open());
+  let find = open();
+  assert.equal(requests.length, 2, "重开必须再次拉取预览");
+  assert.equal(find("dscc-btn-danger")[0].props.disabled, true);
+  find = await respond(1, ready);
+  assert.equal(find("dscc-btn-danger")[0].props.disabled, false);
+  find = await respond(0, { ...ready, roots: [], rootCount: 0, totalCount: 0 });
+  assert.equal(find("dscc-btn-danger")[0].props.disabled, false, "忽略上一次打开的结果");
+  close(find);
+  open();
+  find = await respond(2, null);
+  assert.equal(find("dscc-btn-danger")[0].props.disabled, true, "空响应不允许确认删除");
+  assert.ok(find("dscc-btn-small").some((node) => collectText(node).includes("重新核对预览")));
+  assert.ok(requests.every(({ url, ids }) => url.endsWith("/preview") && ids.length === 1 && ids[0] === "session-abc"));
   app.applyCleanups();
 });

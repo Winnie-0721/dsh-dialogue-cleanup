@@ -4,10 +4,11 @@ import http from "node:http";
 import { once } from "node:events";
 
 /** 启动一个真实 HTTP 服务器，把请求转发给插件真实注册的 handler（带可控 peer）。 */
-async function startRealServer({ peer, items, deleteSpy } = {}) {
+async function startRealServer({ peer, items, deleteSpy, sessionPersistence } = {}) {
   const { apply } = await import("../lib/index.js");
   const routes = new Map();
   const services = {
+    sessionPersistence,
     sessionQuery: {
       listSessions: async () => (items ?? [
         { header: { id: "alpha-1", cwd: "E:\\a", createdAt: 1 }, live: true, persisted: true },
@@ -45,6 +46,35 @@ async function startRealServer({ peer, items, deleteSpy } = {}) {
     close: () => { server.closeAllConnections?.(); return new Promise((resolve) => server.close(resolve)); },
   };
 }
+
+test("真实 HTTP：GET 和 POST 支持按需读取日志大小与跨页排序", async (t) => {
+  let calls = 0;
+  const srv = await startRealServer({ sessionPersistence: {
+    async list() {
+      calls++;
+      return [
+        { header: { id: "alpha-1" }, sizeBytes: 4096 },
+        { header: { id: "beta-2" }, sizeBytes: 0 },
+      ];
+    },
+  } });
+  t.after(srv.close);
+  const url = srv.url("/api-ext/dialogue-cleanup/list");
+  const off = await (await fetch(url + "?includeSize=false")).json();
+  assert.equal(off.value.sizes.requested, false);
+  assert.equal(calls, 0);
+  const on = await (await fetch(url + "?includeSize=true")).json();
+  assert.equal(on.value.sizes.knownTotalBytes, 4096);
+  assert.equal(on.value.sizes.measuredCount, 2);
+  const sorted = await (await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: srv.url("") },
+    body: JSON.stringify({ sort: "size", pageSize: 1 }),
+  })).json();
+  assert.equal(sorted.value.items[0].sessionId, "alpha-1");
+  assert.equal(sorted.value.sizes.measuredCount, 1);
+  assert.equal(calls, 1);
+});
 
 test("真实 HTTP：POST /list 的 JSON 请求体真正参与筛选（P1-3 回归）", async () => {
   const srv = await startRealServer();

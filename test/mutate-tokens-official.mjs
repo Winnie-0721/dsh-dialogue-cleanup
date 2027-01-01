@@ -19,6 +19,8 @@ const targets = {
   audit: ["lib/audit.js", ["audit"]],
   preview: ["lib/preview.js", ["pinned-preview"]],
   presets: ["lib/presets.js", ["quick-presets", "contract"]],
+  sizes: ["lib/session-list.js", ["storage-size", "perf-regression"]],
+  sizeReader: ["lib/session-sizes.js", ["storage-size"]],
 };
 
 const MUTANTS = [
@@ -151,7 +153,17 @@ const MUTANTS = [
   ["UI1 筛选开关失效", ["hidden: !expanded", "hidden: true"]],
   ["UI2 刷新期间允许批量删除旧结果", ["dscc-btn-small dscc-btn-danger\", disabled: busy", "dscc-btn-small dscc-btn-danger\", disabled: false"]],
   ["PR5 当前项目已归档未选项目时不强制要求项目", ["projectRequired: true, excludeIneligible: true", "projectRequired: false, excludeIneligible: true"], "presets"],
-  ["PV-CANCEL 预览 effect 依赖混入 preview 状态位导致自取消卡 loading", ["}, [previewIdsKey, previewRetryTick]);", "}, [previewIdsKey, previewRetryTick, state?.preview === undefined]);"], "client"],
+  // ── CLEAN-04 存储占用防线 ──
+  ["SZ1 默认列表也去读大小（违反按需统计）", ['const wantSizes = request.includeSize === true || request.sort === "size";', 'const wantSizes = true;'], "sizes"],
+  ["SZ2 未知大小与零字节混排", ["const sa = sizeMap.get(a.sessionId) ?? -1;", "const sa = sizeMap.get(a.sessionId) ?? 0;"], "sizes"],
+  ["SZ3 大小排序方向错误", ["if (sa !== sb) return sb - sa;", "if (sa !== sb) return sa - sb;"], "sizes"],
+  ["SZ4 前端未显示大小列", ["busy, showSize, maxBytes,", "busy, showSize: false, maxBytes,"], "client"],
+  ["PV-CANCEL 预览依赖混入请求状态导致自取消并重复请求", ["}, [previewTarget, previewRetryTick]);", "}, [previewTarget, previewRetryTick, state?.preview === undefined]);"], "client"],
+  ["PV-INVALID 无有效预览也放行确认", ["!validPreview(body.value)", "false"], "client"],
+  ["SZ5 页面统计误读全部候选", ["sizeReader.read(slice)", "sizeReader.read(matches)"], "sizes"],
+  ["SZ6 批量结果缺大小时不补查", ["if (canStat) {", "if (canStat && !byId.size) {"], "sizeReader"],
+  ["SZ7 多页并发失去上限", ["pending.size >= STAT_CONCURRENCY", "false"], "sizeReader"],
+  ["SZ8 未知大小被显示为零", ['if (!validSize(bytes)) return "—";', 'if (!validSize(bytes)) return "0 B";']],
 ];
 
 async function runSuite(cwd, tests) {

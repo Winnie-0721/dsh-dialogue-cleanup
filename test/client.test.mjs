@@ -700,7 +700,7 @@ test("官方形态：按钮 / 徽标 / 弹窗的几何与层级必须对齐官�
   const check = rule(".dscc-row-check");
   assert.match(check, /width:\s*16px/, "勾选框必须 16px 见方（官方 Checkbox）");
   assert.match(check, /height:\s*16px/, "勾选框必须 16px 见方（官方 Checkbox）");
-  assert.match(check, /accent-color:\s*var\(--dsw-alias-brand-primary\)/, "勾选框必须用品牌色 accent-color（官方）");
+  assert.match(check, /accent-color:\s*var\(--dsw-alias-state-business-primary\)/, "勾选框需与面板选中色一致");
   assert.match(
     rule(".dscc-row-check:focus-visible"),
     /outline:\s*var\(--dsw-focus-ring-width\)\s+solid\s+var\(--dsw-focus-ring-color/,

@@ -12,6 +12,7 @@
 <p align="center">
   <a href="https://dsh-plugin.org/plugins/winnie-0721/dsh-dialogue-cleanup"><img alt="Listed on dsh-plugin.org" src="https://dsh-plugin.org/badges/listed.svg" /></a>
   <a href="https://awesome-dsh-plugin.com/p/Winnie-0721/dsh-dialogue-cleanup/"><img alt="awesome · DSH plugin" src="https://awesome-dsh-plugin.com/badge.svg" /></a>
+  <a href="https://www.dsh.so/artifact/dsh-dialogue-cleanup/?ref=badge"><img alt="dsh.so risk" src="https://cdn.dsh.so/badge/dsh-dialogue-cleanup.svg" /></a>
 </p>
 
 <p align="center"><strong>English</strong> · <a href="./README.zh.md">简体中文</a></p>
@@ -57,14 +58,14 @@ and never fakes `api-session/removed` broadcasts.
 | **Running-session guard** | Host probes running state fresh; single deletes never use stale caches, batch snapshots refresh after 2 seconds, and unknown running state refuses with `probe-unavailable` when `requireIdleSession` is on. |
 | **Quick clean presets** | Six one-click views (Blank, Project archived, Archived ≥30d/≥90d, Inactive ≥30d/≥90d) filter candidates without auto-selecting anything. Switching presets clears your selection; normal filters or search exit presets explicitly. |
 | **Compact filter toolbar** | Search by title / ID / path, project dropdown, and a collapsible **Filters** drawer (state, kind, archive, blank sessions with live hidden count, pins). Running, pinned and unknown-identity items are excluded from recommended presets. |
+| **Storage size view** | Toggle **Show size** or sort by **Largest size** to see physical log sizes from official persistence (`sizeBytes`). Default list reads zero extra size metadata; unknown sizes show `—` (never fake `0`) and sort last. |
 | **Sidebar stays in sync** | After deletion the client calls the official client `sessions.refresh()` and refreshes the panel, eliminating ghost rows under "Ungrouped". |
 | **Honest results & audit** | Reports real `deletedIds` (including descendants), projection-cache entries cleaned and audit status. Batch results separate `complete`, `degraded`, `noop` and `retry[]`, never reporting partial failures as full success. |
 
 ## Gallery
 
-> All screenshots below are rendered from the **real `client.js` component tree and the exact CSS in `client.js`**
-> by `scripts/render-shot.mjs` and rasterised with headless Edge. Row data and theme-token values are demo fixtures;
-> they are not hand-drawn mockups and not live-GUI photos.
+> The screenshots use the plugin components and CSS rendered in Edge with sample sessions and a fixed light theme.
+> The opening image uses a 920 CSS pixel panel. The settings example below uses a 560 CSS pixel content area at 150% scale.
 
 ### 1. Panel overview
 
@@ -74,7 +75,9 @@ Badges distinguish `Idle`, `Running`, `Archived`, `Pinned`, `Subagent`, `Side ch
 Archived sessions are **shown by default** (archiving is not deleting); blank sessions are hidden by default
 and the hidden count is shown inside the blank filter label.
 
-<p align="center"><img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/panel.png" alt="Panel overview" width="780" /></p>
+At 520 CSS pixels and above, search, project selection, and filters share one row. Hover over an abbreviated preset to see its full label.
+
+<p align="center"><img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/settings.png" alt="Settings at 560 CSS pixels with size statistics off by default" width="592" /></p>
 
 ### 2. Multi-select with instant bulk bar
 
@@ -83,20 +86,34 @@ and the header exposes **Selected N · Clear selection · Delete selected** whil
 
 <p align="center"><img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/selected.png" alt="Multiple sessions selected with bulk action bar visible" width="780" /></p>
 
-### 3. Single-session confirmation with cascade preview
+### 3. Storage size view and largest-first sorting
+
+**Show size** keeps the current page and sort order. The list header shows the known log sizes
+for the page and selection, with separate counts for unknown sizes. Bars compare each log to the largest one on the page.
+[See the compact settings view with sizes enabled](docs/assets/settings-sizes.png). **Largest size** sorts all matches before pagination.
+Unknown values appear as `—` and sort after actual `0 B` logs.
+
+The plugin reads metadata in bulk with `sessionPersistence.list()`. For missing sizes, it calls
+`stat()` on the current page or, when sorting by size, on all matching sessions. Each snapshot
+allows up to 16 concurrent lookups and expires after 15 seconds or on refresh or deletion.
+The first size sort can take longer on backends that require individual lookups.
+
+<p align="center"><img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/sizes.png" alt="Storage size column with largest-size sorting and measured/unknown summary" width="780" /></p>
+
+### 4. Single-session confirmation with cascade preview
 
 Triggered from the official `contextMenus` contribution. Rendered as a native `<dialog>` via `showModal()`
 into the browser *top layer* (above Settings), with focus trap, busy `Esc` protection and non-dismissing scrim.
 
 <p align="center"><img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/confirm.png" alt="Single-session confirmation with cascade preview" width="560" /></p>
 
-### 4. Bulk confirmation
+### 5. Bulk confirmation
 
 Shows expected cascade scope for the batch and warns that server-side execution continues even if the browser disconnects.
 
 <p align="center"><img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/bulk-confirm.png" alt="Bulk deletion confirmation" width="560" /></p>
 
-### 5. Result receipt
+### 6. Result receipt
 
 Reports confirmed deleted count (including cascade), projection-cache cleanup count, audit path and sidebar sync status.
 
@@ -158,7 +175,7 @@ Envelope: `{ ok: true, value }` or `{ ok: false, error: { code, message, hint? }
 | Method | Route | Request | Notes |
 |---|---|---|---|
 | `POST` | `/delete` | `{ sessionId }` or `{ sessionIds: [...] }` (1–200 ids) | Rate-limited per request; batch returns batch summary above. Single failures map via `STATUS` (`refused` / `origin-refused` / `unsupported-backend` / `release-timeout` / `session-owned` → 409, `bad-request` → 400, rate limit → 429, backend errors → 500; unlisted codes fall back to 500). Unknown session → idempotent `noop`. |
-| `GET` / `POST` | `/list` | `query`, `project`, `running`, `archived`, `blank`, `kind`, `pinned`, `preset`, `lastActivityBefore`, `lastActivityAfter`, `page`, `pageSize`, `sort`, `refresh` | Returns rows with `deletable`, `blockedReason`, `pinned`, `origin`, `classification`, `titleState` plus filter totals and title stats. Non-object JSON bodies → 400. |
+| `GET` / `POST` | `/list` | `query`, `project`, `running`, `archived`, `blank`, `kind`, `pinned`, `preset`, `lastActivityBefore`, `lastActivityAfter`, `page`, `pageSize`, `sort` (`activity` / `created` / `size`), `includeSize`, `refresh` | Returns rows with `deletable`, `blockedReason`, `pinned`, `origin`, `classification`, `titleState`, and `sizeBytes` plus filter totals and title stats. `sizes.knownTotalBytes` counts measured logs on the current page only. Non-object JSON bodies → 400. |
 | `POST` | `/preview` | `{ sessionIds: [...] }` (1–200) or `{ sessionId }` | Read-only cascade preview. Does **not** rate-limit delete quota, write audit or call `deleteSession`. Returns `roots`, `rootCount`, `descendantCount`, `totalCount`, `descendants`, `nonCascadeChildren`, `skipped`, `nonAtomic: true`. |
 | `GET` | `/status` | — | Plugin version, capabilities, config, runtime paths and audit state. |
 
@@ -197,6 +214,7 @@ Retired keys `confirmInUi` and `clearRegistryRecords` are stripped with a deprec
 - **Requires the official delete protocol.** Hosts without `workspaceRegistry.deleteSession` return `cleanup-unavailable` instead of falling back to manual file deletion. SQLite shared-history backends that report `capabilities().delete === false` return `unsupported-backend`.
 - **Preview is not atomic.** `/preview` reflects a point-in-time snapshot; official `deleteSession` recomputes its deletion set at execution time. The dialog states this explicitly.
 - **Pinned protection is root-scoped.** A non-pinned parent can be deleted along with its pinned sub-sessions (they belong to the parent lineage); pinned descendants are flagged in the preview.
+- **Size estimates are log-only, not freed space.** Size readings come from `sizeBytes` of persisted logs (physical JSONL size) and exclude projection caches or attachments. The plugin caches measurements for up to 15 seconds and clears them on refresh or deletion. Unmeasurable backends or unsaved sessions show `—` (unknown), never `0`.
 - **No undo / trash bin.** Deletion is physical. Archiving (via official sidebar) remains reversible; the plugin deliberately does not build a private recycle bin.
 - **Screenshots use a pinned light theme.** They render real components and real CSS with demo data, not photographs of a running GUI.
 
@@ -219,11 +237,11 @@ node test/mutate-tokens-official.mjs
 # Release gate (local only, no version bump or publish)
 pwsh -File scripts/release.ps1 -LocalOnly
 
-# Regenerate the 5 README screenshots from the real component tree
+# Check the settings layout and regenerate all eight screenshots
 node scripts/render-shot.mjs
 ```
 
-Local suite size at time of writing: **329 tests across 22 files**.
+Local suite size at time of writing: **343 tests across 23 files**.
 CI (`.github/workflows/ci.yml`) runs on Windows and Ubuntu with Node 22 and 24 and asserts
 `MIN_TESTS=260`, `MIN_TEST_FILES=20`, pure-LF line endings (`test/eol.test.mjs`), plus dedicated
 `mutation` and `official-protocol` jobs.
@@ -240,6 +258,7 @@ CI (`.github/workflows/ci.yml`) runs on Windows and Ubuntu with Node 22 and 24 a
 | `lib/preview.js` | `buildDeletionPreview` — pure cascade preview matching official `origin` rules |
 | `lib/presets.js` | `expandPreset` / `matchesPresetRules` — quick-clean preset rules |
 | `lib/session-list.js` | session corpus snapshots, filtering, presets, pagination, title cache |
+| `lib/session-sizes.js` | log size snapshots, bounded lookups and page totals |
 | `lib/batch.js` | batch dedup, shared running snapshot, merged cache cleanup and summary totals |
 | `lib/host.js` | host service lookup, running-state probes, archive/pin readers, capabilities |
 | `lib/artifacts.js` | guarded projection-cache fallback deletion and path containment helpers |

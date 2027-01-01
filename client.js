@@ -87,6 +87,15 @@ window.__ModuleLoader__.load({
         "panel.stateIdle": "可删除",
         "panel.sort": "排序",
         "panel.sortActivity": "最后活动",
+        "panel.sortSize": "占用最大",
+        "panel.sizeStats": "统计占用",
+        "panel.sizeHint": "仅统计持久化日志，不含缓存与附件。实际释放空间可能不同。",
+        "panel.sizePage": "本页已知日志 {bytes}",
+        "panel.sizeSelected": "已选日志 {bytes}",
+        "panel.sizeSummary": "已测 {measured} 条 · 未知 {unknown} 条",
+        "panel.sizeUnknown": "（另有 {count} 条未知）",
+        "panel.sizeMissing": "日志大小未知",
+        "panel.sizeUnavailable": "当前后端未提供日志大小",
         "panel.sortCreated": "创建时间",
         "panel.refresh": "刷新",
         "panel.refreshing": "读取中…",
@@ -111,6 +120,13 @@ window.__ModuleLoader__.load({
         "panel.archived": "归档",
         "panel.quickPresets": "快捷清理",
         "panel.presetHint": "预设只切换候选视图，不会自动勾选或删除；切换预设会自动清空当前勾选。运行中、已置顶或身份不明的会话不在推荐范围。",
+        "panel.presetAllShort": "全部会话",
+        "panel.presetBlankShort": "空会话",
+        "panel.presetProjectArchivedShort": "项目已归档",
+        "panel.presetArchived30Short": "归档≥30天",
+        "panel.presetArchived90Short": "归档≥90天",
+        "panel.presetIdle30Short": "未活动≥30天",
+        "panel.presetIdle90Short": "未活动≥90天",
         "panel.presetAll": "全部会话",
         "panel.presetBlank": "空会话",
         "panel.presetArchived30": "已归档 ≥30 天",
@@ -238,6 +254,15 @@ window.__ModuleLoader__.load({
         "panel.stateIdle": "Deletable",
         "panel.sort": "Sort",
         "panel.sortActivity": "Last activity",
+        "panel.sortSize": "Largest size",
+        "panel.sizeStats": "Show size",
+        "panel.sizeHint": "Persisted logs only. Excludes caches and attachments. Actual freed space may differ.",
+        "panel.sizePage": "Known logs on page {bytes}",
+        "panel.sizeSelected": "Selected logs {bytes}",
+        "panel.sizeSummary": "{measured} measured · {unknown} unknown",
+        "panel.sizeUnknown": " (+{count} unknown)",
+        "panel.sizeMissing": "Unknown log size",
+        "panel.sizeUnavailable": "Log sizes unavailable on this backend",
         "panel.sortCreated": "Created",
         "panel.refresh": "Refresh",
         "panel.refreshing": "Reading…",
@@ -250,18 +275,25 @@ window.__ModuleLoader__.load({
         "panel.costSkipped": "{ms} ms · title reading skipped",
         "panel.prev": "Previous",
         "panel.next": "Next",
-        "panel.selectPage": "Select eligible rows",
+        "panel.selectPage": "Select page",
         "panel.selected": "{count} selected",
         "panel.hiddenSelection": "({count} more selected off-page — ignored)",
-        "panel.clearSelection": "Clear selection",
-        "panel.deleteSelected": "Delete selected ({count})",
+        "panel.clearSelection": "Clear",
+        "panel.deleteSelected": "Delete ({count})",
         "panel.deleteOne": "Delete",
         "panel.running": "Running",
         "panel.idle": "Idle",
-        "panel.blocked": "Not deletable",
+        "panel.blocked": "Blocked",
         "panel.archived": "Archive",
         "panel.quickPresets": "Quick clean",
         "panel.presetHint": "Presets only switch the candidate view; nothing is auto-selected or deleted. Switching a preset clears your selection. Running, pinned, and unknown-identity sessions are excluded.",
+        "panel.presetAllShort": "All",
+        "panel.presetBlankShort": "Blank",
+        "panel.presetProjectArchivedShort": "Proj. archived",
+        "panel.presetArchived30Short": "Arch. ≥30d",
+        "panel.presetArchived90Short": "Arch. ≥90d",
+        "panel.presetIdle30Short": "Idle ≥30d",
+        "panel.presetIdle90Short": "Idle ≥90d",
         "panel.presetAll": "All sessions",
         "panel.presetBlank": "Blank sessions",
         "panel.presetArchived30": "Archived ≥30d",
@@ -662,7 +694,7 @@ window.__ModuleLoader__.load({
 }
 .dscc-preset-chip:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
 .dscc-preset-chip[aria-pressed="true"] {
-  background: var(--dsw-alias-settings-card-fill); color: var(--dsw-alias-brand-primary);
+  background: var(--dsw-alias-settings-card-fill); color: var(--dsw-alias-state-business-primary);
   font-weight: 600; box-shadow: 0 1px 3px color-mix(in srgb, var(--dsw-alias-label-primary) 12%, transparent);
 }
 .dscc-preset-chip:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color); }
@@ -811,8 +843,8 @@ window.__ModuleLoader__.load({
 .dscc-filters .dscc-selector { background: transparent; }
 .dscc-filters .dscc-selector:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .dscc-filter-toggle[aria-expanded="true"] {
-  color: var(--dsw-alias-brand-primary);
-  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 7%, transparent);
+  color: var(--dsw-alias-state-business-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 7%, transparent);
 }
 .dscc-filter-count {
   min-width: 18px; line-height: 18px; border-radius: 999px; font-size: 12px;
@@ -839,13 +871,42 @@ window.__ModuleLoader__.load({
   width: 16px; height: 16px; border-radius: 3px; border: 1px solid var(--dsw-alias-label-tertiary);
 }
 .dscc-select-page:not([aria-checked="false"]) .dscc-check-mark {
-  background: var(--dsw-alias-brand-primary); border-color: transparent;
+  background: var(--dsw-alias-state-business-primary); border-color: transparent;
   color: var(--dsw-alias-label-primary-foreground);
 }
-.dscc-panel-bulk .dscc-field { margin-left: auto; flex-direction: row; align-items: center; }
+.dscc-list-tools { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.dscc-size-toggle {
+  gap: 6px; height: 30px; padding: 0 9px; font-size: 13px;
+  border: 1px solid var(--dsw-alias-border-l4);
+  background: var(--dsw-alias-settings-card-fill);
+}
+.dscc-size-toggle[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 28%, transparent);
+  color: var(--dsw-alias-state-business-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 8%, transparent);
+}
+.dscc-panel-size-summary {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px;
+  padding: 9px 16px; font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-secondary); border-top: 0.5px solid var(--dsw-alias-settings-card-stroke);
+}
+.dscc-panel-size-summary strong { font-weight: 600; color: var(--dsw-alias-label-primary); }
+.dscc-selected-size { margin-left: auto; font-weight: 500; color: var(--dsw-alias-state-business-primary); }
+.dscc-row-details { display: flex; align-items: center; gap: 22px; flex: none; }
+.dscc-row-size {
+  display: flex; align-items: center; justify-content: flex-end; gap: 8px; width: 128px;
+  font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap;
+  color: var(--dsw-alias-label-primary); font-weight: 500;
+}
+.dscc-size-track {
+  flex: none; margin-right: auto; width: 54px; height: 4px; border-radius: 4px;
+  background: color-mix(in srgb, var(--dsw-alias-label-secondary) 15%, transparent);
+}
+.dscc-size-track span { display: block; border-radius: inherit; height: 100%; background: var(--dsw-alias-state-business-primary); }
+.dscc-panel-bulk .dscc-field { flex-direction: row; align-items: center; }
 .dscc-panel-bulk .dscc-selector { gap: 6px; height: 30px; padding: 0 4px; font-size: 13px; background: transparent; }
 .dscc-panel-bulk .dscc-selector:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.dscc-panel-count { margin-left: 6px; font-size: 13px; color: var(--dsw-alias-brand-primary); }
+.dscc-panel-count { margin-left: 6px; font-size: 13px; color: var(--dsw-alias-state-business-primary); }
 .dscc-panel-fail { color: var(--dsw-alias-state-error-primary); font-size: 12px; line-height: 18px; }
 /* 空态/加载态：官方清单页的状态文字是 13px-20px + label-tertiary。 */
 .dscc-panel-state {
@@ -861,7 +922,7 @@ window.__ModuleLoader__.load({
   border-top: 0.5px solid var(--dsw-alias-settings-card-stroke);
 }
 .dscc-row:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.dscc-row[data-selected="true"] { background: color-mix(in srgb, var(--dsw-alias-brand-primary) 6%, transparent); }
+.dscc-row[data-selected="true"] { background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 6%, transparent); }
 /* 勾选框：官方 Checkbox.module.css 给 input 的那套（16px 见方 + accent-color
    跟随品牌色 + 官方焦点环）。官方那版外面套一层 label 并带**可见文字标签**，
    而本插件行旁就是标题、批量条是按钮，再插一个可见标签会重复，
@@ -869,7 +930,7 @@ window.__ModuleLoader__.load({
 .dscc-row-check {
   flex: none; box-sizing: border-box;
   width: 16px; height: 16px; margin: 0;
-  accent-color: var(--dsw-alias-brand-primary); cursor: pointer;
+  accent-color: var(--dsw-alias-state-business-primary); cursor: pointer;
 }
 .dscc-row-check:focus-visible {
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
@@ -1076,25 +1137,51 @@ window.__ModuleLoader__.load({
 .dscc-panel-icon {
   display: inline-flex; flex: none; align-items: center; justify-content: center;
   width: 44px; height: 44px; border-radius: var(--dsw-radius-md);
-  color: var(--dsw-alias-brand-primary);
-  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, transparent);
+  color: var(--dsw-alias-state-business-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent);
 }
 .dscc-panel-head h1 { margin: 0 0 2px; font-size: 20px; line-height: 26px; font-weight: 600; }
 .dscc-panel-head p { margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-secondary); }
 .dscc-refresh { flex: none; margin-left: auto; }
 
-/* 设置页和独立面板可用宽度不同，断点跟随实际容器。 */
+/* DSH 设置页保留导航栏时，内容区常见宽度约为 560 CSS px。 */
+.dscc-preset-short { display: none; }
 @container (max-width: 835px) {
-  .dscc-preset-row { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); }
-  .dscc-preset-chip { grid-column: span 3; }
-  .dscc-preset-chip:nth-child(-n+3) { grid-column: span 4; }
   .dscc-filters-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .dscc-filters-grid .dscc-field { grid-column: span 2; }
   .dscc-filters-grid .dscc-field:nth-last-child(-n+2) { grid-column: span 3; }
   .dscc-filters-grid .dscc-field:nth-child(3) .dscc-menu { left: auto; right: 0; }
   .dscc-filters-grid .dscc-field:nth-child(4) .dscc-menu { left: 0; right: auto; }
 }
-@container (max-width: 620px) {
+@container (min-width: 520px) and (max-width: 835px) {
+  .dscc-preset-row { gap: 2px; }
+  .dscc-preset-chip { white-space: nowrap; padding: 6px 3px; font-size: 12px; }
+  .dscc-preset-full { display: none; }
+  .dscc-preset-short { display: inline; }
+  .dscc-row, .dscc-panel-bulk { padding-inline: 12px; gap: 8px; }
+  .dscc-row { padding-block: 8px; min-height: 56px; }
+  .dscc-row-side, .dscc-list-tools, .dscc-select-page { gap: 8px; }
+  .dscc-row-badge .dscc-badge { padding-inline: 7px; }
+  .dscc-row-details { gap: 12px; }
+  .dscc-row-size { width: 110px; }
+  .dscc-size-track { width: 40px; }
+  .dscc-panel-size-summary { padding-inline: 12px; }
+}
+@container (min-width: 520px) and (max-width: 710px) {
+  .dscc-filters-row { grid-template-columns: minmax(0, 1fr) minmax(136px, 27%) auto; gap: 8px; }
+  .dscc-panel-bulk { gap: 4px; padding-block: 6px; }
+  .dscc-panel-bulk .dscc-btn-small { padding-inline: 7px; }
+  .dscc-panel-count, .dscc-panel-bulk:has(.dscc-btn-danger) .dscc-field-label { display: none; }
+  .dscc-row-details { flex-direction: column-reverse; align-items: flex-end; gap: 2px; }
+  .dscc-row-size { width: 104px; line-height: 20px; gap: 5px; }
+  .dscc-size-track { width: 35px; }
+  .dscc-row-actions { padding-inline: 3px; }
+}
+@container (width < 520px) {
+  .dscc-preset-row { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .dscc-preset-chip { grid-column: span 3; }
+  .dscc-preset-chip:nth-child(-n+3) { grid-column: span 4; }
+  .dscc-size-track { display: none; }
   .dscc-filters-row { grid-template-columns: minmax(0, 1fr) auto; }
   .dscc-filters-search { grid-column: 1 / -1; }
   .dscc-filters-row .dscc-menu { left: 0; right: auto; }
@@ -1109,7 +1196,11 @@ window.__ModuleLoader__.load({
   }
   .dscc-row-check { grid-area: check; }
   .dscc-row-main { grid-area: main; }
-  .dscc-row-time { grid-area: time; }
+  .dscc-row-details { grid-area: time; flex-wrap: wrap; gap: 0 10px; }
+  .dscc-row-size { width: auto; font-weight: 600; }
+  .dscc-selected-size { margin-left: 0; }
+  .dscc-list-tools { flex-basis: 100%; justify-content: space-between; }
+  .dscc-panel-size-summary { padding: 8px 10px; gap: 3px 7px; }
   .dscc-row-side { grid-area: side; gap: 2px; }
   .dscc-row-actions span { display: none; }
   .dscc-panel-cost { flex-basis: 100%; order: 1; }
@@ -1121,11 +1212,18 @@ window.__ModuleLoader__.load({
   .dscc-preset-chip { padding: 4px; font-size: 12px; }
   .dscc-panel-icon { display: none; }
   .dscc-row, .dscc-panel-bulk { padding-inline: 10px; }
-  .dscc-panel-bulk .dscc-field-label { display: none; }
+  .dscc-panel-bulk .dscc-field-label, .dscc-panel-count { display: none; }
+  .dscc-panel-bulk .dscc-btn-small { padding-inline: 6px; }
+  .dscc-select-page { gap: 6px; font-size: 12px; }
+  .dscc-panel-bulk .dscc-btn-danger { margin-left: auto; }
   .dscc-panel-bulk .dscc-selector { padding: 0; }
   .dscc-row-side { flex-direction: column; }
   .dscc-row-actions span { display: inline; }
-  .dscc-row-time { font-size: 11px; }
+  .dscc-row-time, .dscc-row-size { font-size: 11px; }
+}
+@container (max-width: 380px) {
+  .dscc-panel-bulk:has(.dscc-btn-danger) .dscc-select-label { display: none; }
+  .dscc-panel-bulk:has(.dscc-btn-danger) .dscc-select-page { width: 26px; justify-content: flex-start; }
 }
 `;
     function Styles() {
@@ -1163,6 +1261,9 @@ window.__ModuleLoader__.load({
     const IconRefresh = makeIcon(["M14 2v4h-4M2 14v-4h4", "M14 6A6.3 6.3 0 0 0 2 6M2 10a6.3 6.3 0 0 0 12 0"], 16);
     const IconFilter = makeIcon(["M1 4.5h3m4 0h7M1 11.5h7m4 0h3", "M8 4.5a2 2 0 1 1-4 0 2 2 0 0 1 4 0M12 11.5a2 2 0 1 1-4 0 2 2 0 0 1 4 0"], 16);
     const IconFolder = makeIcon(["M1 4a1 1 0 0 1 1-1h4l2 2h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1Z"], 16);
+    const IconStorage = makeIcon([
+      "M2 4a6 2.5 0 1 0 12 0A6 2.5 0 1 0 2 4M2 4v8a6 2.5 0 0 0 12 0V4M2 8a6 2.5 0 0 0 12 0",
+    ], 16);
     const IconTrash = makeIcon(["M1.5 4h13M6 4V2h4v2M3.5 4l.7 10h7.6l.7-10M6.5 6v6M9.5 6v6"], 16);
     const IconCleanup = makeIcon(["M11 2H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h1v3l3-3h2M4.5 5h5M4.5 8H8", "M12.5 6Q13 9 15.5 9.5Q13 10 12.5 13Q12 10 9.5 9.5Q12 9 12.5 6Z"], 22);
     const IconChevronDown = makeIcon(
@@ -1433,9 +1534,17 @@ window.__ModuleLoader__.load({
       return postDelete({ sessionIds });
     }
 
-    /** CLEAN-03：只读删除预览（POST /preview），失败时弹窗禁用确认按钮防盲删。 */
-    async function requestPreview(sessionIds) {
-      const controller = typeof AbortController === "function" ? new AbortController() : null;
+    // 预览是确认删除的前提。缺字段或数目不一致时提供重试，避免渲染异常或误放行。
+    function validPreview(value) {
+      return Array.isArray(value?.roots) && value.rootCount === value.roots.length &&
+        Array.isArray(value.descendants) && value.descendantCount === value.descendants.length &&
+        value.totalCount === value.rootCount + value.descendantCount &&
+        value.descendants.every((row) => typeof row?.sessionId === "string") &&
+        Array.isArray(value.pinnedDescendants) && Array.isArray(value.nonCascadeChildren) &&
+        Array.isArray(value.skipped) && value.skipped.every((row) => typeof row?.reason === "string");
+    }
+
+    async function requestPreview(sessionIds, controller) {
       const timer = controller ? setTimeout(() => controller.abort(), 10000) : null;
       try {
         const response = await fetch(`${BASE}/preview`, {
@@ -1445,7 +1554,7 @@ window.__ModuleLoader__.load({
           body: JSON.stringify({ sessionIds }),
         });
         const body = await response.json();
-        if (body === null || typeof body !== "object" || typeof body.ok !== "boolean") {
+        if (typeof body?.ok !== "boolean" || (body.ok && (!validPreview(body.value) || response.ok === false))) {
           return { ok: false, error: { code: "badResponse", message: `HTTP ${response.status}` } };
         }
         return body;
@@ -1681,38 +1790,30 @@ window.__ModuleLoader__.load({
       // 注意：useEffect 依赖里绝不能放会被本 effect 内 setDialog 改写的 preview 状态位
       // （否则 loading 状态把 deps 翻转 → React 先执行上一轮 cleanup 把请求取消 → 永远卡在 loading）。
       const [previewRetryTick, setPreviewRetryTick] = React.useState(0);
-      const previewReqBox = React.useState(() => ({ key: null, tick: -1 }))[0];
-      const previewIdsKey = state && state.result === null && state.error === null
-        ? (Array.isArray(state.bulkIds) && state.bulkIds.length > 0 ? state.bulkIds : [state.sessionId]).join(",")
-        : "";
+      // 保留原始单条 ID 或批量数组。每次打开与重试都创建独立的 loading 对象，
+      // 只有仍持有此对象的弹窗才能接收结果，关闭后重开同一会话也会重新预览。
+      const previewTarget = state?.result === null && state.error === null
+        ? state.bulkIds ?? state.sessionId
+        : null;
       React.useEffect(() => {
-        if (!previewIdsKey || state === null || state.busy === true) return;
-        if (previewReqBox.key === previewIdsKey && previewReqBox.tick === previewRetryTick) return;
-        previewReqBox.key = previewIdsKey;
-        previewReqBox.tick = previewRetryTick;
-
+        if (!previewTarget || state.busy) return;
+        const ids = Array.isArray(previewTarget) ? previewTarget : [previewTarget];
+        const controller = typeof AbortController === "function" ? new AbortController() : null;
+        const pending = { status: "loading", value: null, error: null };
         let cancelled = false;
-        const ids = previewIdsKey.split(",");
-        // 用当前模块最新 dialog 合并，避免覆盖可能刚更新的字段
-        const base = dialog && typeof dialog === "object" ? dialog : state;
-        setDialog({ ...base, preview: { status: "loading", value: null, error: null } });
-        requestPreview(ids).then((res) => {
-          if (cancelled) return;
-          const cur = dialog;
-          if (!cur || cur.result !== null || cur.error !== null || cur.busy === true) return;
-          const curKey = (Array.isArray(cur.bulkIds) && cur.bulkIds.length > 0 ? cur.bulkIds : [cur.sessionId]).join(",");
-          if (curKey !== previewIdsKey) return; // 已切换到别的弹窗
-          // 重试期间若用户又点了重试，丢弃旧结果（previewReqBox.tick 已变）
-          if (previewReqBox.tick !== previewRetryTick) return;
-          setDialog({
-            ...cur,
-            preview: res.ok
-              ? { status: "ready", value: res.value, error: null }
-              : { status: "error", value: null, error: res.error },
-          });
+        setDialog({ ...state, preview: pending });
+        requestPreview(ids, controller).then((res) => {
+          if (cancelled || dialog?.preview !== pending || dialog.busy) return;
+          const preview = res.ok
+            ? { status: "ready", value: res.value, error: null }
+            : { status: "error", value: null, error: res.error };
+          setDialog({ ...dialog, preview });
         });
-        return () => { cancelled = true; };
-      }, [previewIdsKey, previewRetryTick]);
+        return () => {
+          cancelled = true;
+          controller?.abort();
+        };
+      }, [previewTarget, previewRetryTick]);
 
       // Esc 与焦点陷阱由 useModalLayer 负责（见上方说明）：
       // busy 时不允许关闭，删除进行中界面不会被 Esc 关掉。
@@ -1946,10 +2047,7 @@ window.__ModuleLoader__.load({
                       type: "button",
                       className: "dscc-btn dscc-btn-small",
                       disabled: state.busy === true,
-                      onClick: () => {
-                        setDialog({ ...(dialog ?? state), preview: { status: "loading", value: null, error: null } });
-                        setPreviewRetryTick((n) => n + 1);
-                      },
+                      onClick: () => setPreviewRetryTick((n) => n + 1),
                     },
                     t("preview.retry"),
                   ),
@@ -2076,6 +2174,7 @@ window.__ModuleLoader__.load({
       if (params.project) query.set("project", params.project);
       if (typeof params.running === "boolean") query.set("running", String(params.running));
       if (params.sort) query.set("sort", params.sort);
+      if (params.includeSize === true) query.set("includeSize", "true");
       if (params.archived) query.set("archived", params.archived);
       // 空会话三选一：hide | show | only。
       // **必须真的发出去** —— 少了这一行，界面上的下拉框看着能切、`params.blank`
@@ -2172,7 +2271,60 @@ window.__ModuleLoader__.load({
       return Number.isNaN(date.getTime()) ? value : timeFormatter.format(date);
     }
 
-    function SessionRow({ row, t, checked, busy, onCheck, sort }) {
+    const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB", "PB"];
+    const validSize = (bytes) => Number.isSafeInteger(bytes) && bytes >= 0;
+
+    function formatBytes(bytes) {
+      if (!validSize(bytes)) return "—";
+      let value = bytes;
+      let unit = 0;
+      while (value >= 1024 && unit < BYTE_UNITS.length - 1) {
+        value /= 1024;
+        unit++;
+      }
+      return `${value.toFixed(unit && value < 100 ? 1 : 0)} ${BYTE_UNITS[unit]}`;
+    }
+
+    function SizeSummary({ t, sizes, items, selected, count }) {
+      if (!sizes?.requested || !items.length) return null;
+      const { measuredCount, unknownCount, knownTotalBytes } = sizes;
+      let selectedBytes = 0;
+      let selectedUnknown = 0;
+      for (const row of items) {
+        if (!row.deletable || selected[row.sessionId] !== true) continue;
+        if (validSize(row.sizeBytes)) selectedBytes += row.sizeBytes;
+        else selectedUnknown++;
+      }
+      return h(
+        "div", { className: "dscc-panel-size-summary", role: "status", title: t("panel.sizeHint") },
+        h(IconStorage, { size: 15 }),
+        measuredCount > 0
+          ? h("strong", null, t("panel.sizePage", { bytes: formatBytes(knownTotalBytes) }))
+          : null,
+        h("span", null, sizes.supported === false
+          ? t("panel.sizeUnavailable")
+          : t("panel.sizeSummary", { measured: measuredCount, unknown: unknownCount })),
+        count && measuredCount > 0
+          ? h("span", { className: "dscc-selected-size" },
+              t("panel.sizeSelected", { bytes: selectedUnknown === count ? "—" : formatBytes(selectedBytes) }),
+              selectedUnknown ? t("panel.sizeUnknown", { count: selectedUnknown }) : null,
+            )
+          : null,
+      );
+    }
+
+    function LogSize({ bytes, maxBytes, t }) {
+      const known = validSize(bytes);
+      return h(
+        "span", { className: "dscc-row-size", title: known ? `${bytes} B · ${t("panel.sizeHint")}` : t("panel.sizeMissing") },
+        known && maxBytes > 0 ? h("span", { className: "dscc-size-track", "aria-hidden": "true" },
+          h("span", { style: { width: `${100 * bytes / maxBytes}%` } }),
+        ) : null,
+        formatBytes(bytes),
+      );
+    }
+
+    function SessionRow({ row, t, checked, busy, onCheck, sort, showSize, maxBytes }) {
       const disabled = busy || !row.deletable;
       const time = formatTime(sort === "created" ? row.createdAt : row.updatedAt ?? row.createdAt);
       const name = row.title || row.sessionId;
@@ -2200,7 +2352,10 @@ window.__ModuleLoader__.load({
             row.project ?? "—",
           ),
         ),
-        h("span", { className: "dscc-row-time" }, time),
+        h("div", { className: "dscc-row-details" },
+          h("span", { className: "dscc-row-time" }, time),
+          showSize ? h(LogSize, { bytes: row.sizeBytes, maxBytes, t }) : null,
+        ),
         h(
           "div", { className: "dscc-row-side" },
           h("span", { className: "dscc-row-badge" }, h(StateBadge, { row, t })),
@@ -2217,7 +2372,7 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function SelectionBar({ t, ids, deletableIds, hiddenCount, setSelected, busy, sort, onSort }) {
+    function SelectionBar({ t, ids, deletableIds, hiddenCount, setSelected, busy, sort, onSort, showSize, onToggleSize }) {
       const count = ids.length;
       const all = count > 0 && count === deletableIds.length;
       return h(
@@ -2225,12 +2380,13 @@ window.__ModuleLoader__.load({
         h(
           "button", {
             type: "button", className: "dscc-btn dscc-select-page", role: "checkbox",
+            "aria-label": t("panel.selectPage"),
             "aria-checked": all ? "true" : count ? "mixed" : "false",
             disabled: busy || !deletableIds.length, title: t("panel.selectAllHint"),
             onClick: () => setSelected(all ? {} : Object.fromEntries(deletableIds.map((id) => [id, true]))),
           },
           h("span", { className: "dscc-check-mark" }, all ? h(IconCheck, { medium: true }) : count ? "−" : null),
-          t("panel.selectPage"),
+          h("span", { className: "dscc-select-label" }, t("panel.selectPage")),
         ),
         count ? h("span", { className: "dscc-panel-count" }, t("panel.selected", { count })) : null,
         hiddenCount ? h("span", { className: "dscc-panel-hidden" }, t("panel.hiddenSelection", { count: hiddenCount })) : null,
@@ -2244,13 +2400,20 @@ window.__ModuleLoader__.load({
             busy: false, result: null, error: null, bulkIds: ids,
           }),
         }, t("panel.deleteSelected", { count })) : null,
-        h(FilterField, {
-          label: t("panel.sort"), value: sort, onChange: onSort,
-          options: [
-            { value: "activity", label: t("panel.sortActivity") },
-            { value: "created", label: t("panel.sortCreated") },
-          ],
-        }),
+        h("div", { className: "dscc-list-tools" },
+          h("button", {
+            type: "button", className: "dscc-btn dscc-btn-small dscc-size-toggle",
+            "aria-pressed": showSize, title: t("panel.sizeHint"), onClick: onToggleSize,
+          }, h(IconStorage, null), t("panel.sizeStats")),
+          h(FilterField, {
+            label: t("panel.sort"), value: sort, onChange: onSort,
+            options: [
+              { value: "activity", label: t("panel.sortActivity") },
+              { value: "created", label: t("panel.sortCreated") },
+              { value: "size", label: t("panel.sortSize") },
+            ],
+          }),
+        ),
       );
     }
 
@@ -2258,7 +2421,7 @@ window.__ModuleLoader__.load({
     const DEFAULT_FILTERS = { running: "", archived: "show", blank: "hide", pinned: "" };
     const INITIAL_PARAMS = {
       ...DEFAULT_FILTERS, query: "", project: "", kind: "main", sort: "activity",
-      preset: "", page: 1, pageSize: 50,
+      preset: "", page: 1, pageSize: 50, includeSize: false,
     };
     const QUICK_PRESETS = [
       { key: "", labelKey: "panel.presetAll" },
@@ -2283,9 +2446,13 @@ window.__ModuleLoader__.load({
               key: preset.key, type: "button", className: "dscc-preset-chip",
               "aria-pressed": activeKey === preset.key,
               "data-preset-key": preset.key,
-              title: t("panel.presetHint"),
+              "aria-label": t(preset.labelKey),
+              title: t(preset.labelKey) + " · " + t("panel.presetHint"),
               onClick: () => onPick(preset),
-            }, t(preset.labelKey)),
+            },
+              h("span", { className: "dscc-preset-full" }, t(preset.labelKey)),
+              h("span", { className: "dscc-preset-short" }, t(preset.labelKey + "Short")),
+            ),
           ),
         ),
         activeKey || notice
@@ -2371,6 +2538,13 @@ window.__ModuleLoader__.load({
       const t = makeTranslator(props?.t);
       const inSection = props?.variant === "section";
       const [params, setParams] = React.useState(INITIAL_PARAMS);
+      const showSize = params.includeSize || params.sort === "size";
+      const toggleSize = () => {
+        // 切换显示列保留当前页。退出按大小排序时才恢复活动时间排序并回到首页。
+        setParams((prev) => prev.sort === "size"
+          ? { ...prev, includeSize: false, sort: "activity", page: 1 }
+          : { ...prev, includeSize: !prev.includeSize });
+      };
       const [state, setState] = React.useState({ status: "loading", value: null, error: null });
       const [presetNotice, setPresetNotice] = React.useState("");
       const [selected, setSelected] = React.useState({});
@@ -2428,6 +2602,7 @@ window.__ModuleLoader__.load({
           blank: params.blank,
           pinned: params.pinned === "true" || params.pinned === true,
           preset: params.preset || undefined,
+          includeSize: showSize,
           sort: params.sort,
           page: params.page,
           pageSize: params.pageSize,
@@ -2476,6 +2651,7 @@ window.__ModuleLoader__.load({
         });
       };
 
+      const maxBytes = showSize ? items.reduce((max, row) => Math.max(max, row.sizeBytes ?? 0), 0) : 0;
       let tableBody;
       if (state.status === "loading" && value === null) {
         tableBody = h("div", { className: "dscc-panel-state" }, t("panel.loading"));
@@ -2531,7 +2707,7 @@ window.__ModuleLoader__.load({
           "div",
           { className: "dscc-listwrap" },
           ...items.map((row) => h(SessionRow, {
-            key: row.sessionId, row, t, sort: params.sort, busy,
+            key: row.sessionId, row, t, sort: params.sort, busy, showSize, maxBytes,
             checked: row.deletable === true && selected[row.sessionId] === true, onCheck: checkRow,
           })),
         );
@@ -2602,7 +2778,11 @@ window.__ModuleLoader__.load({
           h(SelectionBar, {
             t, ids: effectiveSelectedIds, deletableIds, hiddenCount: hiddenSelectedCount, setSelected, busy,
             sort: params.sort, onSort: (sort) => setParams((prev) => ({ ...prev, sort, page: 1 })),
+            showSize, onToggleSize: toggleSize,
           }),
+          showSize && !busy ? h(SizeSummary, {
+            t, items, sizes: value?.sizes, selected, count: effectiveSelectedIds.length,
+          }) : null,
           tableBody,
         ),
         pager,

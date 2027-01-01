@@ -56,12 +56,13 @@
 | **运行中会话保护** | 宿主实时探测运行态：单条永远新鲜探测，批量共享快照最多保鲜 2 秒；运行态不可知时默认拒绝（`probe-unavailable`）。 |
 | **快捷清理预设** | 6 个一键预设（空会话、当前项目已归档、已归档 ≥30/≥90 天、未活动 ≥30/≥90 天）只切候选视图、绝不自动勾选；切换预设清空勾选，手动改筛选或搜索显式退出预设。 |
 | **清爽筛选工具栏** | 顶部搜索（标题 / ID / 路径）+ 项目下拉 + 可折叠「筛选」面板（状态、类型、归档、空会话[含实时隐藏条数]、置顶），平时不占版面。 |
+| **存储占用查看** | 开启「统计占用」或按「占用最大」排序即可查看持久化日志的物理大小（`sizeBytes`）。默认列表零额外读取；未知大小显示 `—`（绝不伪造 `0`）并排在最后。 |
 | **结果如实与审计留痕** | 报告真实删除数（含级联）、清理的投影缓存条目数与审计状态。批量结果区分 `complete` / `degraded` / `noop` / `retry[]`，绝不把部分失败说成完整成功。 |
 
 ## 界面速览
 
-> 下面五张图全部由 `scripts/render-shot.mjs` 用 **`client.js` 的真实组件树和真实 CSS** 渲染、无头 Edge 栅格化生成。
-> 行数据与主题令牌取值是演示用的固定值，不是手画的示意图，也不是真机 GUI 截图。
+> 截图由 `scripts/render-shot.mjs` 在 Edge 中渲染插件组件和 CSS，使用演示会话与固定的浅色主题。
+> 顶部配图采用 920 CSS 像素的宽面板。下方设置页示例按 560 CSS 像素、150% 缩放生成，保留侧栏时可参考此布局。
 
 ### 1. 面板总览
 
@@ -69,7 +70,9 @@
 列表头部放「全选本页可删除项」（支持三态）和排序选择器；徽标区分 `空闲`、`运行中`、`已归档`、`置顶`、`子代理`、`侧边对话`、`未知`。
 **已归档默认显示**（归档 ≠ 删除，仍占磁盘）；**空会话默认隐藏**，隐藏的条数直接写在空会话下拉的选中文字里。
 
-<p align="center"><img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/panel.png" alt="面板总览" width="780" /></p>
+设置内容区宽度达到 520 CSS 像素时，搜索、项目和筛选保持在同一行。空间有限时，预设显示短名称，悬停可查看完整说明。
+
+<p align="center"><img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/settings.png" alt="560 CSS 像素宽的设置内容区，默认关闭日志占用统计" width="592" /></p>
 
 ### 2. 多选勾选态与批量工具条
 
@@ -78,20 +81,32 @@
 
 <p align="center"><img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/selected.png" alt="勾选多条会话后的批量操作状态" width="780" /></p>
 
-### 3. 单条删除确认（含级联预览）
+### 3. 存储占用查看与按大小排序
+
+点击 **统计占用** 可在当前页查看每条会话的日志大小，保留页码和排序。
+列表上方汇总本页已知大小、已选日志大小和未知条数。横条以本页最大的日志为基准。可查看[设置页开启统计的效果](docs/assets/settings-sizes.png)。
+选择 **占用最大** 会先对全部匹配会话排序，再分页。未知值显示 `—`，排在真实的 `0 B` 之后。
+
+插件优先通过 `sessionPersistence.list()` 批量读取元数据。缺失的大小通过 `stat()` 补查，
+普通查看仅补查本页，按大小排序则补查全部匹配项。同一快照最多并发补查 16 条，
+15 秒内可复用，刷新或删除后失效。仅支持逐条查询的后端首次按大小排序可能较慢。
+
+<p align="center"><img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/sizes.png" alt="大小统计列与按占用最大排序界面" width="780" /></p>
+
+### 4. 单条删除确认（含级联预览）
 
 通过官方 `contextMenus` 数据贡献触发。使用原生 `<dialog>` + `showModal()` 进入浏览器 **top layer**（盖在设置页上方），
 带焦点陷阱、busy 时 `Esc` 不关闭，点击遮罩也不会误关。
 
 <p align="center"><img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/confirm.png" alt="带级联预览的单条删除确认框" width="560" /></p>
 
-### 4. 批量删除确认
+### 5. 批量删除确认
 
 一次请求提交 `sessionIds`，先展示整批预计级联范围，并明确提示「断开浏览器连接不会中止服务端已开始的批次」——不编造假的逐条进度条。
 
 <p align="center"><img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/bulk-confirm.png" alt="批量删除确认框" width="560" /></p>
 
-### 5. 删除结果回执
+### 6. 删除结果回执
 
 报告确认删除的会话数（含级联）、清理的投影缓存条目数、审计日志路径与侧栏同步状态；审计失败会单独标出而不会谎报删除未发生。
 
@@ -148,7 +163,7 @@ dsh plugin --profile web add dsh-dialogue-cleanup
 | 方法 | 路由 | 请求参数 | 说明 |
 |---|---|---|---|
 | `POST` | `/delete` | `{ sessionId }` 或 `{ sessionIds: [...] }`（1–200 条） | 按请求限流；单条失败映射 `STATUS`（`refused`/`origin-refused`/`unsupported-backend`/`release-timeout`/`session-owned` 为 409，`bad-request` 为 400，限流 429，后端异常 500；未列出的保护类错误码回退 500）；不存在的会话返回幂等 `noop`。 |
-| `GET` / `POST` | `/list` | `query`、`project`、`running`、`archived`、`blank`、`kind`、`pinned`、`preset`、`lastActivityBefore`、`lastActivityAfter`、`page`、`pageSize`、`sort`、`refresh` | 返回带 `deletable` / `blockedReason` / `pinned` / `classification` / `titleState` 的行与统计。非对象 JSON 请求体返回 400。 |
+| `GET` / `POST` | `/list` | `query`、`project`、`running`、`archived`、`blank`、`kind`、`pinned`、`preset`、`lastActivityBefore`、`lastActivityAfter`、`page`、`pageSize`、`sort`（`activity` / `created` / `size`）、`includeSize`、`refresh` | 返回带 `deletable` / `blockedReason` / `pinned` / `classification` / `titleState` / `sizeBytes` 的行。`sizes.knownTotalBytes` 仅汇总本页已测日志。非对象 JSON 请求体返回 400。 |
 | `POST` | `/preview` | `{ sessionIds: [...] }`（1–200）或 `{ sessionId }` | 只读级联预览：不扣删除限流配额、不写审计、不调 `deleteSession`。返回 `roots`、`rootCount`、`descendantCount`、`totalCount`、`descendants`、`nonCascadeChildren`、`skipped` 和 `nonAtomic: true`。 |
 | `GET` | `/status` | — | 插件版本、能力探测、配置、运行路径与审计状态。 |
 
@@ -186,6 +201,7 @@ dsh plugin --profile web add dsh-dialogue-cleanup
 - **依赖官方删除协议**：宿主若没有 `workspaceRegistry.deleteSession`，插件返回 `cleanup-unavailable`，不会回退手删目录；声明不支持删除的后端（如 SQLite 共享历史段）返回 `unsupported-backend`。
 - **预览非跨进程原子快照**：`/preview` 反映当前时刻的快照，真正执行时官方 `deleteSession` 会重新计算删除集合，弹窗里会明确提示这一点。
 - **置顶保护只针对根**：未置顶的父会话可以连同已置顶的子代理一起删除（子会话归宿随父），级联里若含置顶的子会话会在预览中提示。
+- **大小统计只是日志体积，不等于释放空间**：`sizeBytes` 来自持久化日志物理大小（不含投影缓存与附件），带 15 秒短缓存并在删除后失效。不支持大小的后端或未落盘会话显示 `—`（未知），绝不用 `0` 冒充。
 - **没有回收站或一键撤销**：删除是物理删除。可逆的整理请先用官方侧栏的「归档」；插件刻意不做私有回收站。
 - **截图固定浅色主题**：截图来自真实组件与真实 CSS + 演示数据，不是运行中 GUI 的照片。
 
@@ -207,11 +223,11 @@ node test/mutate-tokens-official.mjs
 # 本地发布门禁（不升版本、不发包）
 pwsh -File scripts/release.ps1 -LocalOnly
 
-# 重新生成 5 张 README 配图
+# 检查设置页布局并重新生成 8 张配图
 node scripts/render-shot.mjs
 ```
 
-截至本文编写，本地测试套件为 **22 个文件、329 条测试**。
+截至本文编写，本地测试套件为 **23 个文件、343 条测试**。
 CI（`.github/workflows/ci.yml`）在 Windows / Ubuntu 和 Node 22 / 24 矩阵上运行，断言
 `MIN_TESTS=260`、`MIN_TEST_FILES=20`、纯 LF 行尾（`test/eol.test.mjs`），并配有独立的
 `mutation`（变异）与 `official-protocol`（官方协议隔离验收）任务。
@@ -227,6 +243,7 @@ CI（`.github/workflows/ci.yml`）在 Windows / Ubuntu 和 Node 22 / 24 矩阵�
 | `lib/preview.js` | `buildDeletionPreview`：对齐官方 `origin` 规则的纯函数级联预览 |
 | `lib/presets.js` | `expandPreset` / `matchesPresetRules`：快捷清理预设展开与安全规则 |
 | `lib/session-list.js` | 会话语料快照、筛选、预设、分页与标题缓存 |
+| `lib/session-sizes.js` | 日志大小快照、并发补查与当前页统计 |
 | `lib/batch.js` | 批量去重、共享运行态快照、合并缓存清理与结果汇总 |
 | `lib/host.js` | 宿主服务查找、运行态探测、归档/置顶读取与能力检测 |
 | `lib/artifacts.js` | 投影缓存文件回退清理与路径/符号链接包含校验 |

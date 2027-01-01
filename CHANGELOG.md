@@ -2,6 +2,36 @@
 
 > 更早版本变更记录见 [docs/archive/CHANGELOG-historical.md](docs/archive/CHANGELOG-historical.md) 或 GitHub Releases。
 
+## Unreleased
+
+### 安全与数据正确性（SAFE-01/02、TEST-01、置顶保护、级联预览）
+
+- **重构**：`lib/service.js` 拆分为 `host.js`（宿主能力/运行态/归档置顶读取）、`session-list.js`（快照/筛选/分页/标题缓存）、`batch.js`（批量去重/合并清理/汇总）与 `service.js`（删除事务）；单飞锁改为实例级，消除跨实例串扰。
+- **FIX-01**：批量先完成投影缓存清理再统一计算 `complete/degraded/partial/retry`，缓存清理失败时不再误报 `allComplete`。
+- **SAFE-01**：批内共享运行态快照最多保鲜 2 秒后自动重探；运行态不可知时返回独立错误码 `probe-unavailable` 保守拒绝（不再默认空闲放行）。
+- **SAFE-02**：审计每次写入前校验祖先目录 `realpath` 并拒绝符号链接/junction 逃逸；大小检查、轮转与追加串行化，消除并发覆盖 `.1` 的窗口。
+- **TEST-01**：`verify-official-isolated.mjs` 支持普通 Node + npm 官方包与 Electron + 安装包两种模式，覆盖级联、写锁、释放超时、运行中停止、缓存降级、置顶拒绝与级联预览；新增 CI `official-protocol` job 并接入 `release.ps1 -LocalOnly`。
+- **CLEAN-02 置顶保护**：置顶行带徽标且不可勾选，服务端删除前实时重读 `pinnedSessionIds`，置顶返回 `pinned`、状态不可读返回 `pinned-unavailable`（新增 `protectPinned` 配置，默认开启）。
+- **CLEAN-03 级联影响预览**：新增只读 `POST /preview` 与 `lib/preview.js`，严格按官方 `collectDeletionSet`（仅 `origin: subagent | side` 级联，普通 fork 不级联）在确认前展示预计删除数、后代与跳过原因；父子同选收敛为极大根；预览未就绪或失败时禁用确认按钮并提供重试。
+- **分类器对齐**：仅 `origin: subagent | side` 视为级联子级，普通 fork（仅 `parentSession`）归为 `main` 并标 `forkLineage`，不再误标为子代理。
+
+### 界面重置与快捷清理（CLEAN-01）
+
+- 面板 UI 重构：分段式快捷预设条、搜索 + 项目下拉 + 可折叠「筛选」（状态/类型/归档/空会话/置顶）、共享卡面列表与头部批量选择栏。
+- **CLEAN-01 快捷清理预设**（`lib/presets.js`）：六个一键视图（空会话、当前项目已归档、已归档 ≥30/≥90 天、未活动 ≥30/≥90 天）；只切换候选视图、绝不自动勾选；切换预设清空勾选；排除运行中、置顶/置顶不可读、身份不明与缺失活动时间的会话；「当前项目已归档」须先选定项目。
+- README 中英文重写并更新配图（新增 `selected.png`），补充两枚插件市场收录徽章（`dsh-plugin.org`、`awesome-dsh-plugin`）。
+
+### 存储占用查看（CLEAN-04）
+
+- 新增 `lib/session-sizes.js`，通过 `includeSize` 和 `sort=size` 按需读取日志大小。默认列表不增加读取。快照缓存 15 秒，刷新或删除后失效。
+- 批量结果缺少大小时，普通查看仅补查当前页，按大小排序则在分页前补查全部匹配项。同一快照最多并发查询 16 条。
+- 列表显示本页与已选日志的已知大小，未知条数单独列出。宽屏显示相对大小条，窄屏将大小与时间放在一起。
+
+### 修复
+
+- 修复删除预览在加载时自行取消，以及关闭后重开同一会话一直等待的问题。重试和重开会重新核对，旧响应无法覆盖当前结果。预览数据异常时保留重试入口并禁用删除确认。
+- 修正 `render.test.mjs` 的 React 替身：依赖变化重跑前先执行上一轮存活 cleanup（与真实 React 一致），新增延迟 50ms 收敛、重试恢复两条回归测试与 `PV-CANCEL` 靶向变异。
+
 ## 1.3.1
 
 ### 修复：删除后侧栏残留「未分组」

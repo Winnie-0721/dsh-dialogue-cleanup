@@ -15,7 +15,7 @@
  * 用法：node scripts/render-shot.mjs
  */
 import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
@@ -185,6 +185,8 @@ function toHtml(node) {
   if (typeof node !== "object") return "";
 
   const { type, props, children } = node;
+  // page() 已原样注入插件 CSS，重复转义会破坏容器查询中的小于号。
+  if (type === "style" && props?.["data-dscc"] === "styles") return "";
   const attrs = [];
   for (const [k, v] of Object.entries(props || {})) {
     if (SKIP_PROPS.has(k)) continue;
@@ -252,6 +254,7 @@ const items = titles.map((title, i) => ({
   origin: "main",
   createdAt: new Date(Date.UTC(2026, 9, 14, 9, 12 - i)).toISOString(),
   updatedAt: new Date(Date.UTC(2026, 9, 14, 15, 30 - i)).toISOString(),
+  sizeBytes: [524288, 12582912, 1048576, 3145728, 5242880, 0, 8388608, 2097152, 7340032, null][i],
   deletable: !(i === 2 || i === 7 || i === 5),
   blockedReason: i === 5 ? "会话已置顶" : i === 2 || i === 7 ? "会话正在运行" : null,
 }));
@@ -259,19 +262,27 @@ const items = titles.map((title, i) => ({
 const makeListBody = (reqUrl) => {
   const u = new URL(String(reqUrl), "http://local");
   const blankParam = u.searchParams.get("blank") || "hide";
-  // 空会话开关切到 show 时把 blankHiddenCount 清掉（演示数据行本身仍是主会话）
+  const withSize = u.searchParams.get("includeSize") === "true" || u.searchParams.get("sort") === "size";
+  const rows = u.searchParams.get("sort") === "size"
+    ? [...items].sort((a, b) => (b.sizeBytes ?? -1) - (a.sizeBytes ?? -1))
+    : items;
+  const measured = rows.filter((row) => row.sizeBytes !== null);
+  const knownTotalBytes = measured.reduce((total, row) => total + row.sizeBytes, 0);
   return {
     ok: true,
     value: {
       total: 10,
       page: { page: 1, pageSize: 50, pages: 1 },
-      items,
+      items: withSize ? rows : rows.map((row) => ({ ...row, sizeBytes: null })),
       projects,
       blank: { filter: blankParam, total: 9, hiddenInView: blankParam === "hide" ? 7 : 0 },
       archived: { filter: u.searchParams.get("archived") || "show", total: 2, known: true, subagentTotal: 0 },
       kind: { filter: u.searchParams.get("kind") || "main", subagentTotal: 4, unknownTotal: 1, mainTotal: 10 },
-      titles: { requested: items.length, cached: 7, fetched: 3, failed: 0, truncated: 0, skipped: false },
-      tookMs: 38,
+      sizes: withSize
+        ? { supported: true, requested: true, measuredCount: measured.length, unknownCount: rows.length - measured.length, knownTotalBytes }
+        : { supported: null, requested: false, measuredCount: 0, unknownCount: 0, knownTotalBytes: 0 },
+      titles: { requested: rows.length, cached: 7, fetched: 3, failed: 0, truncated: 0, skipped: false },
+      tookMs: 42,
     },
   };
 };
@@ -401,6 +412,18 @@ await new Promise((r) => setTimeout(r, 10));
 paint(overlayEntry, {}); app.flushEffects();
 const selectedPanelTree = paint(sectionEntry, {}); app.flushEffects();
 
+// 直接选择「占用最大」应当自动开启统计，无需先切换显示按钮。
+const sortTrigger = findAll(selectedPanelTree, (node) =>
+  node.type === "button" && node.props["aria-label"] === "排序")[0];
+if (!sortTrigger) throw new Error("找不到排序入口");
+sortTrigger.props.onClick();
+const sortMenu = paint(sectionEntry, {});
+const sizeOption = findAll(sortMenu, (node) =>
+  node.type === "button" && node.children.some((child) => child?.children?.includes("占用最大")))[0];
+if (!sizeOption) throw new Error("找不到占用最大选项");
+sizeOption.props.onClick();
+const sizePanelTree = await renderPanel();
+
 // ── 6. HTML 包装与无头 Edge 栅格化 ──
 const asOpenDialog = (node) => {
   if (!node || typeof node !== "object") return node;
@@ -411,54 +434,54 @@ const asOpenDialog = (node) => {
 };
 
 // DSH 主题令牌取值（真实值由宿主注入 --dsw-*；此处固定浅色主题用于文档截图）
-// 截图外壳仅用于构图展示：组件本身仍加载上方 100% 真实的 const CSS，不改内部规则。
+// 浅色令牌按本机 DSH 桌面主题取值。宿主的品牌色为中性色，强调色为 state-business-primary。
 const themeVars = `
 :root {
   --dsw-alias-bg-base: #ffffff;
-  --dsw-alias-bg-layer-1: #f8fafc;
+  --dsw-alias-bg-layer-1: #ffffff;
   --dsw-alias-bg-layer-2: #ffffff;
   --dsw-alias-bg-elevated: #ffffff;
   --dsw-alias-bg-sunken: #f5f6f7;
-  --dsw-alias-bg-mask-1: rgba(15, 23, 42, 0.32);
+  --dsw-alias-bg-mask-1: #0000003d;
   --dsw-mask-blur: blur(5px);
   --dsw-alias-settings-card-fill: #ffffff;
-  --dsw-alias-settings-card-stroke: #e5e7eb;
-  --dsw-menu-surface-fill: #ffffff;
+  --dsw-alias-settings-card-stroke: #00000029;
+  --dsw-menu-surface-fill: #fcfdfeb3;
   --dsw-alias-bg-module-platform: #f5f6f7;
-  --dsw-alias-label-primary: #18181b;
-  --dsw-alias-label-secondary: #6b7280;
-  --dsw-alias-label-tertiary: #9ca3af;
+  --dsw-alias-label-primary: #0f1115;
+  --dsw-alias-label-secondary: #61666b;
+  --dsw-alias-label-tertiary: #81858c;
   --dsw-alias-label-primary-foreground: #ffffff;
-  --dsw-alias-border-l1: #e5e7eb;
+  --dsw-alias-border-l1: #0000000a;
   --dsw-alias-border-l2: #e5e7eb;
-  --dsw-alias-border-l3: #d1d5db;
-  --dsw-alias-border-l4: #e5e7eb;
-  --dsw-alias-brand-primary: #4d6bfe;
+  --dsw-alias-border-l3: #0000001f;
+  --dsw-alias-border-l4: #00000029;
+  --dsw-alias-brand-primary: #0f1115;
   --dsw-alias-brand-primary-hover: #3f5ae0;
-  --dsw-alias-button-primary-fill: #4d6bfe;
-  --dsw-alias-button-primary-hover: #3f5ae0;
+  --dsw-alias-button-primary-fill: #0f1115;
+  --dsw-alias-button-primary-hover: #43454a;
   --dsw-alias-button-primary-fill-hover: #3f5ae0;
   --dsw-alias-button-danger-fill: #dc2626;
-  --dsw-alias-state-error-primary: #dc2626;
-  --dsw-alias-state-warn-primary: #d97706;
-  --dsw-alias-state-success-primary: #16a34a;
+  --dsw-alias-state-error-primary: #ec1313;
+  --dsw-alias-state-warn-primary: #f59e0b;
+  --dsw-alias-state-success-primary: #22c55e;
   --dsw-alias-state-idle-primary: #16a34a;
-  --dsw-alias-state-business-primary: #4d6bfe;
-  --dsw-alias-interactive-bg-hover: #f3f4f6;
-  --dsw-alias-interactive-bg-active: #e5e7eb;
-  --dsw-radius-panel: 28px;
-  --dsw-radius-lg: 14px;
-  --dsw-radius-md: 10px;
-  --dsw-radius-sm: 8px;
-  --dsw-radius-xs: 6px;
-  --dsw-radius-xl: 18px;
+  --dsw-alias-state-business-primary: #4176e6;
+  --dsw-alias-interactive-bg-hover: #2631480f;
+  --dsw-alias-interactive-bg-active: #2631481a;
+  --dsw-radius-panel: 20px;
+  --dsw-radius-lg: 12px;
+  --dsw-radius-md: 9px;
+  --dsw-radius-sm: 6px;
+  --dsw-radius-xs: 3px;
+  --dsw-radius-xl: 14px;
   --dsw-elevation-prominent: 0 20px 50px rgba(15, 23, 42, 0.16), 0 4px 12px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(15, 23, 42, 0.05);
-  --dsw-focus-ring-color: rgba(77, 107, 254, 0.35);
+  --dsw-focus-ring-color: #4176e6;
   --dsw-focus-ring-width: 2px;
   --dsw-transition-duration: 0.15s;
 }
 body { margin: 0; padding: 0; background: radial-gradient(circle at 50% 0%, #eef2ff 0%, #f5f7fb 55%, #f8fafc 100%); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; color: var(--dsw-alias-label-primary); -webkit-font-smoothing: antialiased; }
-.dscc-frame { margin: 0 auto; padding: 28px 26px; box-sizing: border-box; }
+.dscc-frame { margin: 0 auto; padding: 20px 18px; box-sizing: border-box; }
 .dscc-shot { width: 920px; margin: 0 auto; background: #ffffff; border: 1px solid rgba(229, 231, 235, 0.9); border-radius: 22px; padding: 24px 26px; box-sizing: content-box; box-shadow: 0 18px 40px rgba(15, 23, 42, 0.06), 0 2px 8px rgba(15, 23, 42, 0.03); }
 .dscc-backdrop { display: flex; justify-content: center; align-items: flex-start; padding: 26px 0 120px; min-height: 780px; box-sizing: border-box; filter: saturate(0.85); }
 .dscc-backdrop .dscc-shot { opacity: 0.96; border-color: transparent; box-shadow: 0 8px 30px rgba(15, 23, 42, 0.04); }
@@ -473,6 +496,12 @@ ${extraCss}</style></head><body>${inner}</body></html>`;
 
 writeFileSync(join(WORK, "panel.html"), page(`<div class="dscc-frame"><div class="dscc-shot">${toHtml(cleanPanelTree)}</div></div>`), "utf8");
 writeFileSync(join(WORK, "selected.html"), page(`<div class="dscc-frame"><div class="dscc-shot">${toHtml(selectedPanelTree)}</div></div>`), "utf8");
+writeFileSync(join(WORK, "sizes.html"), page(`<div class="dscc-frame"><div class="dscc-shot">${toHtml(sizePanelTree)}</div></div>`), "utf8");
+// 在相同设置页宽度下分别演示默认状态与统计开启后的布局。
+for (const [name, tree] of [["settings", cleanPanelTree], ["settings-sizes", sizePanelTree]]) {
+  const host = `<main style="width:560px;margin:16px auto">${toHtml(tree)}</main>`;
+  writeFileSync(join(WORK, name + ".html"), page(host, "body { background: var(--dsw-alias-bg-base); }"));
+}
 // 弹窗截图背景：让背景卡片高度略大于视口并适当向中心对齐，遮罩虚化更均匀
 const backdrop = (tree, height = 760) => `<div class="dscc-backdrop" style="height:${height}px"><div class="dscc-shot" style="transform:translateY(-24px)">${toHtml(tree)}</div></div>`;
 for (const [name, dialog, tree, h] of [
@@ -495,8 +524,52 @@ if (!edge) {
   process.exit(2);
 }
 
-const shoot = (htmlName, pngName, w, h) => {
-  const url = "file:///" + join(WORK, htmlName).replace(/\\/g, "/");
+// 用真实 Chromium 排版检验设置页。只检查文本换行与对齐，不依赖固定字号或像素截图。
+function checkSettingsLayout() {
+  const failures = [];
+  for (const sample of document.querySelectorAll("[data-layout]")) {
+    const get = (selector) => sample.querySelector(selector);
+    const check = (condition, name) => {
+      if (!condition) failures.push(sample.dataset.layout + " " + name);
+    };
+    const centerY = (element) => {
+      const bounds = element.getBoundingClientRect();
+      return bounds.top + bounds.height / 2;
+    };
+    const aligned = (a, b) => Math.abs(centerY(a) - centerY(b)) < 2;
+    const tabs = get(".dscc-preset-row");
+    check(tabs.scrollWidth <= tabs.clientWidth + 1, "shortcut overflow");
+    check([...tabs.children].every((button) => aligned(button, tabs.firstElementChild)), "shortcut wrap");
+    check(aligned(get(".dscc-search"), get(".dscc-filter-toggle")), "filter wrap");
+    check(aligned(get(".dscc-select-page"), get(".dscc-list-tools")), "toolbar wrap");
+    check(get(".dscc-row-actions span").offsetWidth > 0, "missing delete label");
+    for (const row of sample.querySelectorAll(".dscc-row")) {
+      check(row.scrollWidth <= row.clientWidth + 1, "row overflow");
+      check(aligned(row.querySelector(".dscc-row-main"), row.querySelector(".dscc-row-details")), "stacked date");
+    }
+  }
+  document.body.textContent = failures.length ? failures.join(", ") : "settings layout passed";
+}
+
+function verifySettingsLayout() {
+  const samples = [520, 559.33, 560, 620, 760, 920].flatMap((width) =>
+    [cleanPanelTree, selectedPanelTree, sizePanelTree].map((tree, index) =>
+      `<div data-layout="${width}/${index}" style="width:${width}px">${toHtml(tree)}</div>`,
+    ),
+  );
+  const file = join(WORK, "layout.html");
+  writeFileSync(file, page(samples.join("") + `<script>(${checkSettingsLayout.toString()})()</script>`));
+  const dom = execFileSync(edge, [
+    "--headless=new", "--disable-gpu", "--dump-dom", "--force-device-scale-factor=1.5",
+    `--user-data-dir=${join(WORK, "layout-profile")}`, pathToFileURL(file).href,
+  ], { encoding: "utf8", maxBuffer: 4 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+  if (!dom.includes("<body>settings layout passed</body>")) {
+    throw new Error("设置页布局检查失败 " + dom.split("<body>").at(-1).slice(0, 400));
+  }
+}
+
+const shoot = (htmlName, pngName, w, h, scale = 2) => {
+  const url = pathToFileURL(join(WORK, htmlName)).href;
   const png = join(OUT, pngName);
   execFileSync(
     edge,
@@ -504,7 +577,7 @@ const shoot = (htmlName, pngName, w, h) => {
       "--headless=new",
       "--disable-gpu",
       "--hide-scrollbars",
-      "--force-device-scale-factor=2",
+      `--force-device-scale-factor=${scale}`,
       `--user-data-dir=${join(WORK, "profile-" + pngName)}`,
       `--window-size=${w},${h}`,
       `--screenshot=${png}`,
@@ -516,11 +589,15 @@ const shoot = (htmlName, pngName, w, h) => {
   return png;
 };
 
-shoot("panel.html", "panel.png", 1010, 1046);
-shoot("selected.html", "selected.png", 1010, 1046);
+verifySettingsLayout();
+shoot("panel.html", "panel.png", 1010, 954);
+shoot("settings.html", "settings.png", 592, 852, 1.5);
+shoot("settings-sizes.html", "settings-sizes.png", 592, 890, 1.5);
+shoot("selected.html", "selected.png", 1010, 954);
+shoot("sizes.html", "sizes.png", 1010, 991);
 shoot("confirm.html", "confirm.png", 1060, 780);
 shoot("bulk-confirm.html", "bulk-confirm.png", 1060, 820);
 shoot("result.html", "result.png", 1060, 740);
 
 rmSync(WORK, { recursive: true, force: true });
-console.log("已重新生成：docs/assets/{panel,selected,confirm,bulk-confirm,result}.png");
+console.log("已重新生成：docs/assets/{panel,selected,sizes,settings,settings-sizes,confirm,bulk-confirm,result}.png");
