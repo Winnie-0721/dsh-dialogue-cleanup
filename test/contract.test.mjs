@@ -1068,10 +1068,17 @@ test("归档：default 隐藏已归档（显式请求时）", async () => {
   assert.equal(result.value.archived.filter, "default");
 });
 
-test("归档：客户端与服务端的默认值必须一致（防「界面切了接口没切」）", async () => {
+async function clientDefaultFilter(name) {
   const { readFile } = await import("node:fs/promises");
   const client = await readFile(new URL("../client.js", import.meta.url), "utf8");
-  const clientDefault = /archived:\s*"(default|show|only)"/.exec(client)?.[1];
+  assert.match(client, /const INITIAL_PARAMS = \{\s*\.\.\.DEFAULT_FILTERS,/);
+  assert.match(client, /\[params, setParams\] = React\.useState\(INITIAL_PARAMS\)/);
+  const defaults = /const DEFAULT_FILTERS = \{([^}]+)\}/.exec(client)?.[1] ?? "";
+  return new RegExp(name + ':\\s*"([^"]+)"').exec(defaults)?.[1];
+}
+
+test("归档：客户端与服务端的默认值必须一致（防「界面切了接口没切」）", async () => {
+  const clientDefault = await clientDefaultFilter("archived");
   const { service } = makePanelCtx();
   const { value } = await service.listSessions();
   assert.equal(value.archived.filter, "show");
@@ -1214,9 +1221,7 @@ test("空会话：only 只显示空会话", async () => {
 });
 
 test("空会话：客户端与服务端的默认值必须一致（防「界面切了接口没切」）", async () => {
-  const { readFile } = await import("node:fs/promises");
-  const client = await readFile(new URL("../client.js", import.meta.url), "utf8");
-  const clientDefault = /blank:\s*"(hide|show|only)"/.exec(client)?.[1];
+  const clientDefault = await clientDefaultFilter("blank");
   const { service } = makePanelCtx();
   const { value } = await service.listSessions();
   assert.equal(value.blank.filter, "hide");

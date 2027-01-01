@@ -624,7 +624,7 @@ test("官方形态：按钮 / 徽标 / 弹窗的几何与层级必须对齐官�
   for (const [sel, token, pct] of [
     [".dscc-badge-ok", "state-success-primary", "10%"],
     [".dscc-badge-running", "state-warn-primary", "12%"],
-    [".dscc-badge-archived", "state-idle-primary", "10%"],
+    [".dscc-badge-archived", "state-business-primary", "10%"],
     [".dscc-badge-subagent", "state-warn-primary", "12%"],
   ]) {
     const r = rule(sel);
@@ -644,14 +644,12 @@ test("官方形态：按钮 / 徽标 / 弹窗的几何与层级必须对齐官�
   assert.match(modal, /align-items:\s*center/, "弹窗必须垂直居中（官方 Modal）");
   assert.match(modal, /justify-content:\s*center/, "弹窗必须水平居中（官方 Modal）");
 
-  // ── 卡面（官方设置页卡片：细描边 + radius-xl + 卡片底） ──
-  // 【实测定位】浅色主题下 bg-base / bg-layer-1 / bg-layer-2 **三个值完全相同**，
-  // 所以上一版把卡面从 layer-1 换成 layer-2 等于什么都没换 —— 卡片与页面同色、
-  // 只剩一圈描边，看着就是"贴了个框"。官方根本不靠底色区分卡片。
-  const row = rule(".dscc-row");
-  usesToken(row, "--dsw-radius-xl", "卡片行圆角");
-  assert.match(row, /border:\s*0\.5px solid var\(--dsw-alias-settings-card-stroke\)/, "卡片行必须 0.5px settings-card-stroke 细描边（官方）");
-  assert.match(row, /background:\s*var\(--dsw-alias-settings-card-fill\)/, "卡片行底色必须 settings-card-fill（官方）");
+  // 列表共享卡面，单行只用细线分隔。
+  const list = rule(".dscc-list");
+  usesToken(list, "--dsw-radius-xl", "列表圆角");
+  assert.match(list, /border:\s*0\.5px solid var\(--dsw-alias-settings-card-stroke\)/);
+  assert.match(list, /background:\s*var\(--dsw-alias-settings-card-fill\)/);
+  assert.match(rule(".dscc-row"), /border-top:\s*0\.5px solid var\(--dsw-alias-settings-card-stroke\)/);
   // 官方卡片的悬停反馈是换底，不是位移/阴影。
   assert.match(
     rule(".dscc-row:hover"),
@@ -1033,15 +1031,12 @@ test("R-24/可用性：hover 换底不得覆盖实心变体按钮（回归：悬
 test("面板多选：删除目标必须收敛到当前可见页（回归：不得删看不见的行）", async () => {
   const source = await readFile(CLIENT_PATH, "utf8");
 
-  // 必须存在「可见集合」的交集裁剪，并把裁剪结果用于计数与提交。
-  assert.match(source, /visibleIds\s*=\s*new Set\(/, "必须计算当前可见 id 集合");
-  assert.match(source, /effectiveSelectedIds\s*=\s*selectedIds\.filter\(/, "必须用可见集合裁剪选中项");
-
-  // 真正提交给删除弹窗的必须是裁剪后的集合，不能是原始累积集合。
-  assert.match(source, /bulkIds:\s*effectiveSelectedIds/, "提交删除的必须是可见页的交集");
-
-  // 视图变化后要真正清理 state，避免「计数与可删集合不一致」。
-  assert.match(source, /setSelected\(\(prev\)\s*=>\s*\{/, "视图变化后必须收敛 selected state");
+  // 从本页可删除行出发，排除页面外或刷新后已受保护的勾选。
+  assert.match(source, /deletableIds = items\.filter\(\(row\) => row\.deletable === true\)\.map\(\(row\) => row\.sessionId\)/);
+  assert.match(source, /effectiveSelectedIds = deletableIds\.filter\(\(id\) => selected\[id\] === true\)/);
+  assert.match(source, /h\(SelectionBar, \{\s*t, ids: effectiveSelectedIds,/);
+  assert.match(source, /bulkIds: ids,/);
+  assert.match(source, /if \(hiddenSelectedCount > 0\) \{\s*setSelected\(Object\.fromEntries\(effectiveSelectedIds\.map/);
 
   // 越界的勾选要如实告知用户，而不是静默丢弃。
   assert.ok(/panel\.hiddenSelection/.test(source), "必须告知用户有多少勾选被忽略");
@@ -1077,13 +1072,9 @@ test("面板批量删除：批量分支只发一次 requestDeleteMany（回归�
   const start = source.indexOf("const run = async () => {");
   assert.ok(start > 0, "必须能找到 DeleteDialog 的 run()（真正被执行的删除路径）");
 
-  // 取到函数体结束（下一个顶层注释段落「设置页 section」或工具条）为止。
-  const rest = source.slice(start + 1);
-  const endMarks = ["\n      // ── 筛选区", "\n      // ── 顶部工具条", "\n      // ── 表格"];
-  const ends = endMarks.map((m) => rest.indexOf(m)).filter((i) => i > 0);
-  assert.ok(ends.length > 0, "run() 之后应当能找到一个段落边界");
-  const body = rest
-    .slice(0, Math.min(...ends))
+  const end = source.indexOf("\n      };", start);
+  assert.ok(end > start, "应找到 run() 的闭合边界");
+  const body = source.slice(start, end)
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/(^|[^:])\/\/.*$/gm, "$1");
 

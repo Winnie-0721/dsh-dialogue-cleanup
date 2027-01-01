@@ -18,6 +18,7 @@ const targets = {
   artifacts: ["lib/artifacts.js", ["artifacts", "fault-injection", "transaction-boundary", "regression-audit-round2"]],
   audit: ["lib/audit.js", ["audit"]],
   preview: ["lib/preview.js", ["pinned-preview"]],
+  presets: ["lib/presets.js", ["quick-presets", "contract"]],
 };
 
 const MUTANTS = [
@@ -56,7 +57,7 @@ const MUTANTS = [
   // 【2026-10-18 迁移到原生 dialog】Esc 从 keydown 迁到 cancel 事件：
   // 保留「busy 不关」这条不变量的变异，但对准新的实现位置。
   ["F6 Esc 不再挡 busy（cancel 里丢掉 allowRef 判断）", ["          if (allowRef.current !== false) closeRef.current();", "          closeRef.current();"]],
-  ["F7 卡片行描边退回 1px", ["  border: 0.5px solid var(--dsw-alias-settings-card-stroke); border-radius: var(--dsw-radius-xl);\n  background: var(--dsw-alias-settings-card-fill);\n}\n/* 官方卡片的悬停反馈就是这一条换底。 */", "  border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-xl);\n  background: var(--dsw-alias-settings-card-fill);\n}\n/* 官方卡片的悬停反馈就是这一条换底。 */"]],
+  ["F7 列表描边退回 1px", ["  border: 0.5px solid var(--dsw-alias-settings-card-stroke); border-radius: var(--dsw-radius-xl);", "  border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-xl);"]],
   ["F8 徽标圆角退回 4px", ["  border-radius: 999px; corner-shape: round;", "  border-radius: 4px;"]],
   ["F9 徽标字重退回 400", ["  font-size: 11px; line-height: 17px; font-weight: 500;", "  font-size: 11px; line-height: 17px; font-weight: 400;"]],
   ["F10 小按钮圆角退回字面 8px", ["padding: 0 10px; border-radius: var(--dsw-radius-sm); }", "padding: 0 10px; border-radius: 6px; }"]],
@@ -85,10 +86,10 @@ const MUTANTS = [
   ["G7 把 label 当 value 传出去", ["          props.onChange(option.value);", "          props.onChange(option.label);"]],
   // 会话 id 的显示策略（三态）：有标题不显示、未取到标题必须显示、空会话不显示。
   // 两个方向都要能咬。【2026-10-28 修】原来锚定的是旧两态写法 `row.title ? null : h(...)`
-  // （showRowId 三态改造后原文未命中 → 直接 SKIP，退化成「绿着的装饰品」）。
-  ["G8 一律显示 id（回到旧行为）", ["                  showRowId(row, t) ? h(\"code\", { className: \"dscc-row-id\" }, row.sessionId) : null,", "                  h(\"code\", { className: \"dscc-row-id\" }, row.sessionId),"]],
-  ["G9 一律不显示 id（丢掉无标题的例外）", ["                  showRowId(row, t) ? h(\"code\", { className: \"dscc-row-id\" }, row.sessionId) : null,\n                  showRowId(row, t) ? h(\"span\", { className: \"dscc-row-sep\" }, \"·\") : null,", "                  null,\n                  null,"]],
-  ["G10 悬停提示里也丢掉 id", ["                    title: `${row.sessionId} · ${row.project ?? \"—\"} · ${formatTime(row.updatedAt ?? row.createdAt)}`,\n                  },\n                  // 【例外】", "                    title: `${row.project ?? \"—\"} · ${formatTime(row.updatedAt ?? row.createdAt)}`,\n                  },\n                  // 【例外】"]],
+  // （标题三态改造后原文未命中 → 直接 SKIP，退化成「绿着的装饰品」）。
+  ["G8 一律显示 id（回到旧行为）", ["title.showId ? h(\"code\"", "true ? h(\"code\""]],
+  ["G9 一律不显示 id（丢掉无标题的例外）", ["title.showId ? h(\"code\"", "false ? h(\"code\""]],
+  ["G10 悬停提示里也丢掉 id", ["title: `${row.sessionId} · ${row.project", "title: `${row.project"]],
 
   // ── 第三轮：搜索必须真的匹配标题 + 预算外如实上报（service.js + client.js） ──
   // 这一组针对本轮真实修复；每条都必须让至少一条测试变红。
@@ -141,6 +142,15 @@ const MUTANTS = [
   ["P3 级联把普通 fork 也算入后代", ['  return header?.origin === "subagent" || header?.origin === "side";', '  return true;'], "preview"],
   ["P4 预览把父子同选重复算根（不收缩极大根）", ["const finalRoots = eligibleRoots.filter((r) => !coveredBy.has(r));", "const finalRoots = eligibleRoots;"], "preview"],
   ["P5 预览加载中/失败时仍允许确认删除", ["const confirmBlocked = state.busy === true || previewLoading || previewFailed || (pv !== null && pv.rootCount === 0);", "const confirmBlocked = state.busy === true;"], "client"],
+  // ── CLEAN-01 快捷预设防线 ──
+  ["PR1 快捷预设不排除置顶会话", ["if (ctxInfo.pinnedIds?.has(row.sessionId) === true) return false;", ""], "presets"],
+  ["PR2 快捷预设不排除置顶未知（置顶不可读也放行）", ["if (ctxInfo.pinnedKnown === false) return false;", ""], "presets"],
+  ["PR3 快捷预设把缺失活动时间当成超旧", ["if (at === null) return false;         // 缺失可信活动时间不当过旧", "if (at === null) return true;"], "presets"],
+  ["PR4 快捷预设切换时不清空旧勾选", ["setSelected({}); // 铁律：切换预设绝不带入旧勾选", "void selected;"], "client"],
+  ["PR6 预设间沿用上一次的空会话条件", ["...prev, ...DEFAULT_FILTERS, running: key", "...prev, running: key"]],
+  ["UI1 筛选开关失效", ["hidden: !expanded", "hidden: true"]],
+  ["UI2 刷新期间允许批量删除旧结果", ["dscc-btn-small dscc-btn-danger\", disabled: busy", "dscc-btn-small dscc-btn-danger\", disabled: false"]],
+  ["PR5 当前项目已归档未选项目时不强制要求项目", ["projectRequired: true, excludeIneligible: true", "projectRequired: false, excludeIneligible: true"], "presets"],
 ];
 
 async function runSuite(cwd, tests) {

@@ -1,5 +1,5 @@
 /**
- * 生成 README 里的两张截图。
+ * 生成 README 的面板、单条确认、批量确认和结果截图。
  *
  * 【为什么不用手画的示意图】README 要展示的是**真实组件长什么样**。手画「效果图」
  * 很容易在改版后与代码脱节，而且读者无法验证。所以这里走的是：
@@ -171,7 +171,7 @@ function boot(fetchImpl) {
 }
 
 // ── 4. 组件树 → HTML 字符串 ──
-const ATTR_ALIAS = { className: "class", htmlFor: "for", tabIndex: "tabindex", readOnly: "readonly", autoFocus: "autofocus" };
+const ATTR_ALIAS = { className: "class", strokeWidth: "stroke-width", htmlFor: "for", tabIndex: "tabindex", readOnly: "readonly", autoFocus: "autofocus" };
 const SKIP_PROPS = new Set(["children", "key", "dangerouslySetInnerHTML", "ref"]);
 const VOID_TAGS = new Set(["input", "br", "img", "hr", "meta", "link"]);
 const escapeHtml = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
@@ -188,6 +188,10 @@ function toHtml(node) {
   const attrs = [];
   for (const [k, v] of Object.entries(props || {})) {
     if (SKIP_PROPS.has(k)) continue;
+    if (typeof v === "boolean" && k.startsWith("aria-")) {
+      attrs.push(`${k}="${v}"`);
+      continue;
+    }
     if (v === null || v === undefined || v === false) continue;
     if (k === "style" && typeof v === "object") {
       const s = Object.entries(v)
@@ -227,7 +231,7 @@ const projects = ["E:\\Code\\dsh-plugin-market", "E:\\Code\\dsh-dialogue-cleanup
 const titles = [
   "对齐输入框：筛选区与搜索框右边界", "检查自身代码质量并优化性能",
   "复刻 dsh-plugin-market 的打包发布流程", "分类里加一个已归档的",
-  "会话逻辑也不对，参考原项目", "字宽统一一下，改成和对话类型等宽",
+  "会话逻辑也不对，参考原项目", "整理项目依赖与版本清单",
   "设置页导航图标做成小扫把的样子", "检查 npm 有没有与本插件名重复的项目",
   "插件名称改为 dsh-dialogue-cleanup", "可视化面板：批量管理",
 ];
@@ -244,11 +248,12 @@ const items = titles.map((title, i) => ({
   persisted: true,
   archived: i === 4 || i === 8,
   subagent: false,
+  pinned: i === 5,
   origin: "main",
   createdAt: new Date(Date.UTC(2026, 9, 14, 9, 12 - i)).toISOString(),
   updatedAt: new Date(Date.UTC(2026, 9, 14, 15, 30 - i)).toISOString(),
-  deletable: !(i === 2 || i === 7),
-  blockedReason: i === 3 || i === 9 ? "会话正在运行" : null,
+  deletable: !(i === 2 || i === 7 || i === 5),
+  blockedReason: i === 5 ? "会话已置顶" : i === 2 || i === 7 ? "会话正在运行" : null,
 }));
 
 const makeListBody = (reqUrl) => {
@@ -263,9 +268,9 @@ const makeListBody = (reqUrl) => {
       items,
       projects,
       blank: { filter: blankParam, total: 9, hiddenInView: blankParam === "hide" ? 7 : 0 },
-      archived: { filter: u.searchParams.get("archived") || "show", total: 3, known: true, subagentTotal: 0 },
+      archived: { filter: u.searchParams.get("archived") || "show", total: 2, known: true, subagentTotal: 0 },
       kind: { filter: u.searchParams.get("kind") || "main", subagentTotal: 4, unknownTotal: 1, mainTotal: 10 },
-      titles: { requested: items.length, cached: 7, fetched: 5, failed: 0, truncated: 0, skipped: false },
+      titles: { requested: items.length, cached: 7, fetched: 3, failed: 0, truncated: 0, skipped: false },
       tookMs: 38,
     },
   };
@@ -340,7 +345,7 @@ const renderPanel = async () => {
 };
 
 let panelTree = await renderPanel();
-const initialOverlay = paint(overlayEntry, {});
+paint(overlayEntry, {});
 const cleanPanelTree = panelTree;
 
 // 单条确认：走官方 contextMenus 贡献的 resolve(...)[0].run() 真实入口
@@ -386,6 +391,16 @@ await new Promise((r) => setTimeout(r, 10));
 const bulkDialog = paint(overlayEntry, {}); app.flushEffects();
 await new Promise((r) => setTimeout(r, 10));
 
+// 批量勾选态背景：保留勾选面板（取消弹窗关闭按钮，再拍面板本身，用来展示选中行高亮与批量工具条）
+(function closeBulkToPanel(node) {
+  for (const btn of findAll(node, (n) => n.type === "button" && typeof n.props?.className === "string" && !n.props.className.includes("dscc-btn-danger") && !n.props.className.includes("dscc-card-close"))) {
+    btn.props.onClick(); return;
+  }
+})(bulkDialog);
+await new Promise((r) => setTimeout(r, 10));
+paint(overlayEntry, {}); app.flushEffects();
+const selectedPanelTree = paint(sectionEntry, {}); app.flushEffects();
+
 // ── 6. HTML 包装与无头 Edge 栅格化 ──
 const asOpenDialog = (node) => {
   if (!node || typeof node !== "object") return node;
@@ -396,6 +411,7 @@ const asOpenDialog = (node) => {
 };
 
 // DSH 主题令牌取值（真实值由宿主注入 --dsw-*；此处固定浅色主题用于文档截图）
+// 截图外壳仅用于构图展示：组件本身仍加载上方 100% 真实的 const CSS，不改内部规则。
 const themeVars = `
 :root {
   --dsw-alias-bg-base: #ffffff;
@@ -403,22 +419,26 @@ const themeVars = `
   --dsw-alias-bg-layer-2: #ffffff;
   --dsw-alias-bg-elevated: #ffffff;
   --dsw-alias-bg-sunken: #f5f6f7;
-  --dsw-alias-bg-mask-1: rgba(15, 23, 42, 0.28);
-  --dsw-mask-blur: blur(4px);
+  --dsw-alias-bg-mask-1: rgba(15, 23, 42, 0.32);
+  --dsw-mask-blur: blur(5px);
   --dsw-alias-settings-card-fill: #ffffff;
   --dsw-alias-settings-card-stroke: #e5e7eb;
-  --dsw-alias-menu-surface-fill: #ffffff;
-  --dsw-alias-label-primary: #1a1a1a;
+  --dsw-menu-surface-fill: #ffffff;
+  --dsw-alias-bg-module-platform: #f5f6f7;
+  --dsw-alias-label-primary: #18181b;
   --dsw-alias-label-secondary: #6b7280;
   --dsw-alias-label-tertiary: #9ca3af;
   --dsw-alias-label-primary-foreground: #ffffff;
   --dsw-alias-border-l1: #e5e7eb;
+  --dsw-alias-border-l2: #e5e7eb;
   --dsw-alias-border-l3: #d1d5db;
   --dsw-alias-border-l4: #e5e7eb;
   --dsw-alias-brand-primary: #4d6bfe;
   --dsw-alias-brand-primary-hover: #3f5ae0;
   --dsw-alias-button-primary-fill: #4d6bfe;
   --dsw-alias-button-primary-hover: #3f5ae0;
+  --dsw-alias-button-primary-fill-hover: #3f5ae0;
+  --dsw-alias-button-danger-fill: #dc2626;
   --dsw-alias-state-error-primary: #dc2626;
   --dsw-alias-state-warn-primary: #d97706;
   --dsw-alias-state-success-primary: #16a34a;
@@ -432,14 +452,18 @@ const themeVars = `
   --dsw-radius-sm: 8px;
   --dsw-radius-xs: 6px;
   --dsw-radius-xl: 18px;
-  --dsw-elevation-prominent: 0 18px 48px rgba(15, 23, 42, 0.16), 0 4px 12px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(15, 23, 42, 0.06);
+  --dsw-elevation-prominent: 0 20px 50px rgba(15, 23, 42, 0.16), 0 4px 12px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(15, 23, 42, 0.05);
   --dsw-focus-ring-color: rgba(77, 107, 254, 0.35);
   --dsw-focus-ring-width: 2px;
   --dsw-transition-duration: 0.15s;
 }
-body { margin: 0; padding: 0; background: #f5f6f7; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
-.dscc-shot { width: 880px; margin: 0 auto; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 20px 22px; box-sizing: content-box; }
+body { margin: 0; padding: 0; background: radial-gradient(circle at 50% 0%, #eef2ff 0%, #f5f7fb 55%, #f8fafc 100%); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; color: var(--dsw-alias-label-primary); -webkit-font-smoothing: antialiased; }
+.dscc-frame { margin: 0 auto; padding: 28px 26px; box-sizing: border-box; }
+.dscc-shot { width: 920px; margin: 0 auto; background: #ffffff; border: 1px solid rgba(229, 231, 235, 0.9); border-radius: 22px; padding: 24px 26px; box-sizing: content-box; box-shadow: 0 18px 40px rgba(15, 23, 42, 0.06), 0 2px 8px rgba(15, 23, 42, 0.03); }
+.dscc-backdrop { display: flex; justify-content: center; align-items: flex-start; padding: 26px 0 120px; min-height: 780px; box-sizing: border-box; filter: saturate(0.85); }
+.dscc-backdrop .dscc-shot { opacity: 0.96; border-color: transparent; box-shadow: 0 8px 30px rgba(15, 23, 42, 0.04); }
 .dscc-modal { position: fixed; inset: 0; }
+/* 弹窗下方留白压缩：把背景面板从固定居中的弹窗后露出的上下边对称 */
 `;
 
 const page = (inner, extraCss = "") =>
@@ -447,11 +471,17 @@ const page = (inner, extraCss = "") =>
 ${css}
 ${extraCss}</style></head><body>${inner}</body></html>`;
 
-writeFileSync(join(WORK, "panel.html"), page(`<div style="padding:20px 0"><div class="dscc-shot">${toHtml(cleanPanelTree)}</div></div>`), "utf8");
-const backdrop = `<div style="padding:20px 0; filter:saturate(0.9)"><div class="dscc-shot">${toHtml(initialOverlay ? panelTree : panelTree)}</div></div>`;
-writeFileSync(join(WORK, "confirm.html"), page(`${backdrop}${toHtml(asOpenDialog(singleDialog))}`), "utf8");
-writeFileSync(join(WORK, "bulk-confirm.html"), page(`${backdrop}${toHtml(asOpenDialog(bulkDialog))}`), "utf8");
-writeFileSync(join(WORK, "result.html"), page(`${backdrop}${toHtml(asOpenDialog(resultDialog))}`), "utf8");
+writeFileSync(join(WORK, "panel.html"), page(`<div class="dscc-frame"><div class="dscc-shot">${toHtml(cleanPanelTree)}</div></div>`), "utf8");
+writeFileSync(join(WORK, "selected.html"), page(`<div class="dscc-frame"><div class="dscc-shot">${toHtml(selectedPanelTree)}</div></div>`), "utf8");
+// 弹窗截图背景：让背景卡片高度略大于视口并适当向中心对齐，遮罩虚化更均匀
+const backdrop = (tree, height = 760) => `<div class="dscc-backdrop" style="height:${height}px"><div class="dscc-shot" style="transform:translateY(-24px)">${toHtml(tree)}</div></div>`;
+for (const [name, dialog, tree, h] of [
+  ["confirm", singleDialog, cleanPanelTree, 820],
+  ["bulk-confirm", bulkDialog, cleanPanelTree, 860],
+  ["result", resultDialog, cleanPanelTree, 760],
+]) {
+  writeFileSync(join(WORK, name + ".html"), page(backdrop(tree, h) + toHtml(asOpenDialog(dialog))), "utf8");
+}
 
 const EDGE_CANDIDATES = [
   "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
@@ -486,10 +516,11 @@ const shoot = (htmlName, pngName, w, h) => {
   return png;
 };
 
-shoot("panel.html", "panel.png", 960, 1200);
-shoot("confirm.html", "confirm.png", 1000, 720);
-shoot("bulk-confirm.html", "bulk-confirm.png", 1000, 760);
-shoot("result.html", "result.png", 1000, 700);
+shoot("panel.html", "panel.png", 1010, 1046);
+shoot("selected.html", "selected.png", 1010, 1046);
+shoot("confirm.html", "confirm.png", 1060, 780);
+shoot("bulk-confirm.html", "bulk-confirm.png", 1060, 820);
+shoot("result.html", "result.png", 1060, 740);
 
 rmSync(WORK, { recursive: true, force: true });
-console.log("已重新生成：docs/assets/{panel,confirm,bulk-confirm,result}.png");
+console.log("已重新生成：docs/assets/{panel,selected,confirm,bulk-confirm,result}.png");

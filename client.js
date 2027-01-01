@@ -73,7 +73,10 @@ window.__ModuleLoader__.load({
 
         "done.close": "关闭",
         "panel.title": "对话清理",
-        "panel.subtitle": "批量筛选并删除会话；删除不可恢复。",
+        "panel.subtitle": "筛选并批量管理会话，删除后无法恢复。",
+        "panel.filters": "筛选",
+        "panel.clearSearch": "清空搜索",
+        "panel.selectOne": "选择 {name}",
         "panel.search": "搜索标题、会话 id 或项目路径…",
         "panel.searchLabel": "搜索会话",
         "panel.project": "项目",
@@ -106,6 +109,17 @@ window.__ModuleLoader__.load({
         "panel.idle": "空闲",
         "panel.blocked": "不可删除",
         "panel.archived": "归档",
+        "panel.quickPresets": "快捷清理",
+        "panel.presetHint": "预设只切换候选视图，不会自动勾选或删除；切换预设会自动清空当前勾选。运行中、已置顶或身份不明的会话不在推荐范围。",
+        "panel.presetAll": "全部会话",
+        "panel.presetBlank": "空会话",
+        "panel.presetArchived30": "已归档 ≥30 天",
+        "panel.presetArchived90": "已归档 ≥90 天",
+        "panel.presetProjectArchived": "当前项目已归档",
+        "panel.presetIdle30": "未活动 ≥30 天",
+        "panel.presetIdle90": "未活动 ≥90 天",
+        "panel.presetActiveBanner": "快捷视图：{label} · 已自动排除运行中、置顶与身份不明会话。",
+        "panel.presetNeedProject": "「当前项目已归档」需要先在下方「项目」里选择一个具体项目。",
         "panel.pinned": "置顶",
         "panel.pinnedAll": "全部",
         "panel.pinnedOnly": "仅置顶",
@@ -116,13 +130,13 @@ window.__ModuleLoader__.load({
         "preview.loading": "正在核对级联影响…",
         "preview.retry": "重新核对预览",
         "preview.unavailable": "无法获取级联预览，为避免误删暂不开放确认按钮。",
-        "preview.summary": "预计删除 {total} 条：根会话 {roots} 条 + 级联后代 {desc} 条",
+        "preview.summary": "预计删除 {total} 条（根会话 {roots} 条，连带 {desc} 条）",
         "preview.rootsLabel": "根会话",
-        "preview.descTitle": "预计连带删除的后代（子代理 / 侧边对话）",
+        "preview.descTitle": "连带删除的子代理与侧边对话",
         "preview.skippedTitle": "以下 {count} 项将被跳过（不会删除）：",
         "preview.nonCascadeNote": "另有 {count} 个普通分支 / fork 关联这些会话，按官方规则不会被连带删除。",
         "preview.pinnedDescNote": "注意：级联后代中包含 {count} 个已置顶的子会话（随父会话删除）。",
-        "preview.nonAtomic": "提示：预览基于当前快照，确认执行时官方删除协议会再次实时计算删除集合。",
+        "preview.nonAtomic": "以上为当前预览，确认时将重新计算删除范围。",
         "preview.empty": "没有可删除的有效目标（全部已被保护规则跳过）。",
         "error.pinned": "该会话已置顶，受保护不可删除。",
         "error.pinned-unavailable": "无法确认置顶保护状态，已保护性拒绝删除。",
@@ -168,7 +182,7 @@ window.__ModuleLoader__.load({
         "panel.resultPartial": "{count} 个会话已删除，但缓存或审计收尾未完成",
         "panel.failuresTruncated": "失败较多，仅显示前 8 条失败原因：",
         "panel.resultClose": "关闭",
-        "panel.selectAllHint": "运行中的会话不可删除，不会被选中。",
+        "panel.selectAllHint": "只选择本页可删除的会话，自动跳过受保护的会话。",
         "error.title": "删除未完成",
         "error.label.what": "发生了什么",
         "error.label.why": "为什么",
@@ -181,7 +195,7 @@ window.__ModuleLoader__.load({
         "error.internal": "宿主内部出错。",
         "error.network": "连不上宿主端点，插件可能没有装载成功。",
         "error.timeout": "等待删除响应超时：服务端可能仍在继续处理这批会话。请先刷新列表核对哪些已删除，再决定是否重试剩余项。",
-        "panel.busyNote": "批量删除已一次性提交给服务端；执行期间请勿关闭窗口，断开连接不会中止服务端已开始的批次。",
+        "panel.busyNote": "确认后请保持窗口打开。断开连接不会中止服务端已开始的批量删除。",
         "error.badResponse": "宿主返回了无法识别的响应（HTTP {status}）。",
         "error.retry": "稍后重试。",
         "error.retryAfterStop": "先停止该会话的当前回复，或关闭该会话，然后重试。",
@@ -213,6 +227,9 @@ window.__ModuleLoader__.load({
         "panel.subtitle": "Filter and delete sessions in bulk. Deletion cannot be undone.",
         "panel.search": "Search title, session id, or project path…",
         "panel.searchLabel": "Search sessions",
+        "panel.filters": "Filters",
+        "panel.clearSearch": "Clear search",
+        "panel.selectOne": "Select {name}",
         "panel.project": "Project",
         "panel.projectAll": "All projects",
         "panel.state": "State",
@@ -233,7 +250,7 @@ window.__ModuleLoader__.load({
         "panel.costSkipped": "{ms} ms · title reading skipped",
         "panel.prev": "Previous",
         "panel.next": "Next",
-        "panel.selectPage": "Select every deletable row on this page",
+        "panel.selectPage": "Select eligible rows",
         "panel.selected": "{count} selected",
         "panel.hiddenSelection": "({count} more selected off-page — ignored)",
         "panel.clearSelection": "Clear selection",
@@ -243,6 +260,17 @@ window.__ModuleLoader__.load({
         "panel.idle": "Idle",
         "panel.blocked": "Not deletable",
         "panel.archived": "Archive",
+        "panel.quickPresets": "Quick clean",
+        "panel.presetHint": "Presets only switch the candidate view; nothing is auto-selected or deleted. Switching a preset clears your selection. Running, pinned, and unknown-identity sessions are excluded.",
+        "panel.presetAll": "All sessions",
+        "panel.presetBlank": "Blank sessions",
+        "panel.presetArchived30": "Archived ≥30d",
+        "panel.presetArchived90": "Archived ≥90d",
+        "panel.presetProjectArchived": "Archived in project",
+        "panel.presetIdle30": "Inactive ≥30d",
+        "panel.presetIdle90": "Inactive ≥90d",
+        "panel.presetActiveBanner": "Quick view: {label} · Running, pinned, and unknown-identity sessions are excluded.",
+        "panel.presetNeedProject": 'Pick a specific project below first to use "Archived in project".',
         "panel.pinned": "Pinned",
         "panel.pinnedAll": "All",
         "panel.pinnedOnly": "Pinned only",
@@ -272,7 +300,7 @@ window.__ModuleLoader__.load({
         "panel.blankFilter": "Blank sessions",
         "panel.blankHint": "A blank session never received a message (its log holds only initialization events, so it never had a title). They usually far outnumber real sessions and can fill the list with \"(no title)\". Hidden by default, matching the official sidebar.",
         "panel.blankHide": "Hide blank sessions",
-        "panel.blankHideCount": "Hide blank sessions ({n})",
+        "panel.blankHideCount": "Hide blanks ({n})",
         "panel.blankShow": "All (show blank sessions)",
         "panel.blankOnly": "Blank sessions only",
         "panel.blankOnlyEmpty": "No blank sessions",
@@ -300,7 +328,7 @@ window.__ModuleLoader__.load({
         "panel.resultPartial": "{count} deleted, but cache or audit cleanup was incomplete",
         "panel.failuresTruncated": "Only the first 8 failure reasons are shown:",
         "panel.resultClose": "Close",
-        "panel.selectAllHint": "Running sessions cannot be deleted and are never selected.",
+        "panel.selectAllHint": "Select deletable sessions on this page. Protected sessions are skipped.",
         "error.title": "Delete did not complete",
         "error.label.what": "What happened",
         "error.label.why": "Why",
@@ -313,7 +341,7 @@ window.__ModuleLoader__.load({
         "error.internal": "The host failed internally.",
         "error.network": "Cannot reach the host endpoint; the plugin may not have loaded.",
         "error.timeout": "Timed out waiting for the delete response: the server may still be processing this batch. Refresh the list to check what was deleted before retrying.",
-        "panel.busyNote": "The batch has been submitted to the server in one request. Keep this window open: disconnecting does not cancel a batch already running on the server.",
+        "panel.busyNote": "Keep this window open after confirming. Disconnecting will not stop a batch already running on the server.",
         "error.badResponse": "The host returned an unrecognized response (HTTP {status}).",
         "error.retry": "Retry in a moment.",
         "error.retryAfterStop": "Stop the session's current reply, or close the session, then retry.",
@@ -613,15 +641,33 @@ window.__ModuleLoader__.load({
   border: 0.5px solid var(--dsw-alias-border-l4); background: var(--dsw-alias-bg-module-platform);
 }
 .dscc-preview-summary { margin: 0 0 6px; font-size: 14px; }
-.dscc-preview-subtitle { margin: 6px 0 4px; font-size: 12px; font-weight: 600; color: var(--dsw-alias-label-secondary); }
+.dscc-card .dscc-preview-subtitle { margin: 6px 0 4px; font-size: 12px; font-weight: 600; color: var(--dsw-alias-label-secondary); }
 .dscc-preview-row { font-size: 12px; line-height: 20px; }
-.dscc-preview-note { margin: 6px 0 0; font-size: 12px; color: var(--dsw-alias-label-secondary); }
-.dscc-preview-more { margin: 2px 0 0; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.dscc-card .dscc-preview-note { margin: 8px 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
+.dscc-card .dscc-preview-more { margin: 2px 0 0; font-size: 12px; color: var(--dsw-alias-label-secondary); }
 .dscc-preview-skipped {
   margin: 8px 0; padding: 8px 12px; border-radius: var(--dsw-radius-md);
   border: 0.5px solid var(--dsw-alias-border-l4);
 }
-.dscc-preview-skip-item { margin: 2px 0; font-size: 12px; }
+.dscc-card .dscc-preview-skip-item { overflow-wrap: anywhere; margin: 2px 0; font-size: 12px; }
+.dscc-preset-row {
+  display: flex; align-items: stretch; justify-content: space-between; gap: 4px;
+  padding: 4px; border-radius: var(--dsw-radius-md);
+  background: color-mix(in srgb, var(--dsw-alias-label-secondary) 8%, transparent);
+}
+.dscc-preset-chip {
+  flex: 1 1 auto; padding: 6px 8px; border-radius: var(--dsw-radius-sm);
+  font: inherit; font-size: 13px; line-height: 20px; cursor: pointer;
+  border: 0; background: transparent; color: var(--dsw-alias-label-secondary);
+}
+.dscc-preset-chip:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.dscc-preset-chip[aria-pressed="true"] {
+  background: var(--dsw-alias-settings-card-fill); color: var(--dsw-alias-brand-primary);
+  font-weight: 600; box-shadow: 0 1px 3px color-mix(in srgb, var(--dsw-alias-label-primary) 12%, transparent);
+}
+.dscc-preset-chip:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color); }
+.dscc-preset-note { margin-top: 8px; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
+.dscc-preset-notice { display: block; color: var(--dsw-alias-state-warn-primary); }
 .dscc-badge-ok {
   background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 10%, transparent);
   color: var(--dsw-alias-state-success-primary);
@@ -631,8 +677,8 @@ window.__ModuleLoader__.load({
   color: var(--dsw-alias-state-warn-primary);
 }
 .dscc-badge-archived {
-  background: color-mix(in srgb, var(--dsw-alias-state-idle-primary) 10%, transparent);
-  color: var(--dsw-alias-state-idle-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent);
+  color: var(--dsw-alias-state-business-primary);
 }
 .dscc-badge-subagent {
   background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent);
@@ -740,95 +786,82 @@ window.__ModuleLoader__.load({
   border-color: var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)) 18%, transparent);
 }
-/* type=search 的原生清除按钮在 Chromium 里是系统绘制的灰色圆叉，
-   与主题无关 —— 官方也没用它，这里关掉，清空走键盘/全选。 */
+.dscc-clear-search { position: absolute; right: 4px; width: 28px; height: 28px; padding: 0; }
 .dscc-input::-webkit-search-cancel-button { appearance: none; }
 
-/* ───────────── 卡片：官方「设置页卡片」做法 ─────────────
-   【上一版为什么看着不统一 · 已实测定位】浅色主题下
-   --dsw-alias-bg-base / bg-layer-1 / bg-layer-2 **三个值完全相同**
-   （都是 neutral-bluish-00）。我上一版把卡面从 layer-1 换成 layer-2，
-   在浅色主题里**等于什么都没换** —— 卡片与页面一个颜色，只剩一圈描边，
-   所以看着就是"贴了个框"。官方的卡片根本不靠底色区分，靠的是
-   0.5px 细描边 + 20px 大圆角 + 悬停换底。插件清单页（与本面板同在
-   设置页里）的原文：
-     border .5px settings-card-stroke / radius-xl / bg settings-card-fill
-     hover → interactive-bg-hover
-   这里整套照抄，不再自创。 */
-.dscc-filters {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px;
-  padding: 14px 16px; border-radius: var(--dsw-radius-xl);
-  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
-  background: var(--dsw-alias-settings-card-fill);
+/* 搜索、项目、筛选共用一行。展开的筛选区占满整行，字段自带标签。 */
+.dscc-filters { display: grid; gap: 12px; }
+.dscc-filters-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(168px, 28%) auto; gap: 10px;
 }
-/* 行容器不生成盒子 —— 它只为容纳「搜索框 + 按钮」而存在，本身不该占格子。 */
-.dscc-filters-row { display: contents; }
-/* 搜索框占满所在列（第 1 列），宽度交给网格轨道决定。
-   【类名落在哪一层】官方 Input 是 wrap 包 input 的两层结构，所以真正占格子的是
-   **外层 .dscc-search**，不是里面的 input。上一版把 dscc-filters-search 挂在
-   input 上、规则写成 .dscc-input.dscc-filters-search —— 换成 wrap 结构后
-   那条规则再也匹配不到任何元素（死规则），而它的级联断言只读 CSS 文本、
-   不看 DOM，于是测试照样绿。这里把类与规则对齐到真正占格子的那一层。 */
 .dscc-search.dscc-filters-search { width: 100%; min-width: 0; }
-
-/* 筛选网格：与搜索框**同列**，所以左右边界由布局保证一致。
-   【为什么是网格不是 flex-wrap】flex-wrap 下每个控件按内容自适应宽度，
-   每行标签起点与控件宽度都不一样，看着就是「乱」；定列天然整齐。 */
 .dscc-filters-grid {
-  grid-column: 1;
-  display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) 48px minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
+  display: grid; grid-template-columns: 1fr 1.25fr 2fr 1.65fr 1fr; gap: 10px;
 }
-/* 字段：<label> 自身不生成盒子（display:contents），于是它的两个子节点
-   （标签 span + 控件）**直接成为网格项** —— 既保证两列严格对齐，
-   又保留「点标签聚焦控件」的原生语义。 */
-.dscc-field { display: contents; }
-/* 标签分散对齐：字数不一（4 字「会话类型」vs 2 字「项目」）要在同一列宽内
-   两端顶格。只写 text-align: justify 无效 —— 单行文本 justify 不作用于
-   最后一行，必须同时给 text-align-last: justify。 */
+.dscc-filters-grid[hidden] { display: none; }
+.dscc-field { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
 .dscc-field-label {
-  width: 100%;
   font-size: 12px; line-height: 18px; white-space: nowrap;
-  color: var(--dsw-alias-label-tertiary);
-  text-align: justify;
-  text-align-last: justify;
+  color: var(--dsw-alias-label-secondary);
 }
+.dscc-filters-row .dscc-field-label { display: none; }
+.dscc-filters .dscc-selector, .dscc-filter-toggle, .dscc-refresh {
+  border: 1px solid var(--dsw-alias-border-l4); padding: 0 12px; font-size: 13px; gap: 7px;
+}
+.dscc-filters .dscc-selector { background: transparent; }
+.dscc-filters .dscc-selector:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.dscc-filter-toggle[aria-expanded="true"] {
+  color: var(--dsw-alias-brand-primary);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 7%, transparent);
+}
+.dscc-filter-count {
+  min-width: 18px; line-height: 18px; border-radius: 999px; font-size: 12px;
+  background: var(--dsw-alias-button-primary-fill); color: var(--dsw-alias-label-primary-foreground);
+}
+.dscc-panel-bulk .dscc-menu, .dscc-filters-row .dscc-menu,
+.dscc-filters-grid .dscc-field:nth-last-child(-n+2) .dscc-menu { left: auto; right: 0; }
+.dscc-panel .dscc-menu { max-width: min(360px, 90cqi); max-height: min(320px, 50vh); }
 
-.dscc-panel-bulk {
-  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
-  padding: 10px 14px; border-radius: var(--dsw-radius-xl);
-  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+/* 选择、排序和列表共享外框，行之间只画分隔线。 */
+.dscc-list {
+  display: flex; flex-direction: column; min-height: 0;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke); border-radius: var(--dsw-radius-xl);
   background: var(--dsw-alias-settings-card-fill);
 }
-.dscc-panel-count { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
+.dscc-panel-bulk {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  padding: 8px 16px; border-radius: var(--dsw-radius-xl) var(--dsw-radius-xl) 0 0;
+  background: color-mix(in srgb, var(--dsw-alias-label-secondary) 5%, transparent);
+}
+.dscc-select-page { font-size: 13px; gap: 12px; padding: 0; height: 30px; }
+.dscc-check-mark {
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  width: 16px; height: 16px; border-radius: 3px; border: 1px solid var(--dsw-alias-label-tertiary);
+}
+.dscc-select-page:not([aria-checked="false"]) .dscc-check-mark {
+  background: var(--dsw-alias-brand-primary); border-color: transparent;
+  color: var(--dsw-alias-label-primary-foreground);
+}
+.dscc-panel-bulk .dscc-field { margin-left: auto; flex-direction: row; align-items: center; }
+.dscc-panel-bulk .dscc-selector { gap: 6px; height: 30px; padding: 0 4px; font-size: 13px; background: transparent; }
+.dscc-panel-bulk .dscc-selector:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.dscc-panel-count { margin-left: 6px; font-size: 13px; color: var(--dsw-alias-brand-primary); }
 .dscc-panel-fail { color: var(--dsw-alias-state-error-primary); font-size: 12px; line-height: 18px; }
 /* 空态/加载态：官方清单页的状态文字是 13px-20px + label-tertiary。 */
 .dscc-panel-state {
-  padding: 28px 16px; border-radius: var(--dsw-radius-xl); text-align: center;
-  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
-  background: var(--dsw-alias-settings-card-fill);
+  padding: 28px 16px; text-align: center;
   color: var(--dsw-alias-label-tertiary); font-size: 13px; line-height: 20px;
 }
 .dscc-panel-state p { margin: 0 0 6px; }
 
-/* ───────────── 会话列表行：官方卡片 ─────────────
-   【为什么不用表格】表格要 6 列都对齐，列宽/换行/省略号互相牵制，
-   一变窄就出现「逐字符换行」「标签乱飘」。官方清单页也是
-   「卡片 + 左内容右操作」，各行内部独立，天然不错位。 */
-.dscc-listwrap { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 2px; }
+.dscc-listwrap { min-height: 0; overflow: auto; border-radius: 0 0 var(--dsw-radius-xl) var(--dsw-radius-xl); }
 .dscc-row {
   display: flex; align-items: center; gap: 12px;
-  box-sizing: border-box; min-height: 52px; padding: 12px 14px;
-  border: 0.5px solid var(--dsw-alias-settings-card-stroke); border-radius: var(--dsw-radius-xl);
-  background: var(--dsw-alias-settings-card-fill);
+  box-sizing: border-box; min-height: 60px; padding: 10px 16px;
+  border-top: 0.5px solid var(--dsw-alias-settings-card-stroke);
 }
-/* 官方卡片的悬停反馈就是这一条换底。 */
 .dscc-row:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.dscc-row-blocked { opacity: 0.62; }
+.dscc-row[data-selected="true"] { background: color-mix(in srgb, var(--dsw-alias-brand-primary) 6%, transparent); }
 /* 勾选框：官方 Checkbox.module.css 给 input 的那套（16px 见方 + accent-color
    跟随品牌色 + 官方焦点环）。官方那版外面套一层 label 并带**可见文字标签**，
    而本插件行旁就是标题、批量条是按钮，再插一个可见标签会重复，
@@ -864,7 +897,7 @@ window.__ModuleLoader__.load({
 .dscc-row-meta {
   min-width: 0;
   font-size: 12px; line-height: 18px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 /* 【实测修复 4】这里不得出现 break-all —— 标题是中文时逐字符折断。 */
@@ -873,21 +906,27 @@ window.__ModuleLoader__.load({
    只在行**没有标题**时才渲染（见 JSX 的注释）——有标题时 id 挪进悬停提示。 */
 .dscc-row-id {
   box-sizing: border-box; display: inline-block;
-  max-width: 100%; padding: 1px 6px; border-radius: var(--dsw-radius-xs);
+  max-width: 70%; margin-right: 6px; padding: 1px 6px; border-radius: var(--dsw-radius-xs);
   background: var(--dsw-alias-bg-module-platform);
   font-family: var(--ds-font-family-code); font-size: 12px; line-height: 18px;
   color: var(--dsw-alias-label-secondary);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom;
 }
-.dscc-row-sep { margin: 0 6px; opacity: 0.6; }
-
-/* 右侧固定区：状态徽标 + 操作按钮。官方 .cardTrailing：flex:none + gap 8px。 */
-.dscc-row-side { flex: none; display: flex; align-items: center; gap: 8px; }
-.dscc-row-badge { flex: none; width: 62px; text-align: right; }
-.dscc-row-actions { flex: none; }
-
-.dscc-panel-pager { display: flex; gap: 10px; align-items: center; justify-content: flex-end; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
-.dscc-panel-cost { font-variant-numeric: tabular-nums; opacity: 0.85; }
+.dscc-row-meta svg { vertical-align: -2px; margin-right: 5px; }
+.dscc-row-side { flex: none; display: flex; gap: 16px; align-items: center; }
+.dscc-row-time {
+  font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.dscc-row-badge { flex: none; min-width: 76px; text-align: center; }
+.dscc-row-badge .dscc-badge { padding: 2px 9px; font-size: 12px; }
+.dscc-row-actions { color: var(--dsw-alias-label-secondary); padding: 0 5px; }
+.dscc-row-actions:hover:not(:disabled) { color: var(--dsw-alias-state-error-primary); }
+.dscc-panel-pager {
+  display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+  font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary);
+}
+.dscc-panel-cost { margin-left: auto; font-variant-numeric: tabular-nums; }
 .dscc-panel-hidden { color: var(--dsw-alias-state-warn-primary); }
 
 /* ───────────── 弹窗：官方 Modal.module.css ─────────────
@@ -972,7 +1011,7 @@ window.__ModuleLoader__.load({
   padding: 22px 14px 12px 24px;
 }
 .dscc-card h2 {
-  margin: 0; font-size: 16px; line-height: 24px; font-weight: 500;
+  margin: 0; font-size: 18px; line-height: 26px; font-weight: 600;
   color: var(--dsw-alias-label-primary);
 }
 /* 官方 .close：28px 见方、radius-sm、透明底、次要文字色、悬停换底。 */
@@ -986,7 +1025,7 @@ window.__ModuleLoader__.load({
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 1px;
 }
-.dscc-card-body { display: flex; flex-direction: column; min-width: 0; margin-top: 20px; padding: 0 24px; }
+.dscc-card-body { display: flex; flex-direction: column; min-width: 0; margin-top: 4px; padding: 0 24px; }
 .dscc-card p { margin: 0 0 10px; font-size: 14px; line-height: 22px; color: var(--dsw-alias-label-primary); }
 .dscc-card p:last-child { margin-bottom: 0; }
 .dscc-card .dscc-subject { color: var(--dsw-alias-label-primary); font-weight: 500; word-break: break-word; }
@@ -1010,7 +1049,7 @@ window.__ModuleLoader__.load({
   background: var(--dsw-alias-state-error-primary);
 }
 .dscc-kv { margin: 2px 0 0; padding: 0; list-style: none; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-secondary); }
-.dscc-kv li { margin-bottom: 2px; }
+.dscc-kv li { margin-bottom: 6px; overflow-wrap: anywhere; }
 .dscc-error-code {
   display: inline-block; margin-bottom: 6px; padding: 1px 6px; border-radius: var(--dsw-radius-xs);
   background: var(--dsw-alias-bg-module-platform);
@@ -1019,7 +1058,6 @@ window.__ModuleLoader__.load({
 }
 
 /* ───────────── 批量管理面板外壳 ─────────────
-   官方清单页的 section：max-width 760px、列方向、gap 14px。
    设置页内容列自己滚动，所以这里用自适应高度而不是 100vh。
    【实测修复 · 级联】必须写成 .dscc-panel.dscc-panel-section（优先级 0,2,0）：
    原来只写 .dscc-panel-section（0,1,0）与 .dscc-panel 同优先级且排在其前，
@@ -1027,15 +1065,68 @@ window.__ModuleLoader__.load({
 .dscc-section { display: block; }
 .dscc-panel.dscc-panel-section { height: auto; padding: 0; background: transparent; }
 .dscc-panel {
-  display: flex; flex-direction: column; gap: 14px;
-  width: 100%; max-width: 760px;
+  container-type: inline-size; margin-inline: auto;
+  display: flex; flex-direction: column; gap: 16px;
+  width: 100%; max-width: 1040px;
   height: 100%; box-sizing: border-box; padding: 20px 22px;
   background: var(--dsw-alias-bg-base);
   color: var(--dsw-alias-label-primary); font: inherit;
 }
-/* 官方设置页标题：14px-22px 常规字重（section 标题不抢视觉）。 */
-.dscc-panel-head h1 { margin: 0 0 2px; font-size: 16px; line-height: 24px; font-weight: 500; }
-.dscc-panel-head p { margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-tertiary); }
+.dscc-panel-head { display: flex; gap: 12px; align-items: center; }
+.dscc-panel-icon {
+  display: inline-flex; flex: none; align-items: center; justify-content: center;
+  width: 44px; height: 44px; border-radius: var(--dsw-radius-md);
+  color: var(--dsw-alias-brand-primary);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, transparent);
+}
+.dscc-panel-head h1 { margin: 0 0 2px; font-size: 20px; line-height: 26px; font-weight: 600; }
+.dscc-panel-head p { margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-secondary); }
+.dscc-refresh { flex: none; margin-left: auto; }
+
+/* 设置页和独立面板可用宽度不同，断点跟随实际容器。 */
+@container (max-width: 835px) {
+  .dscc-preset-row { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .dscc-preset-chip { grid-column: span 3; }
+  .dscc-preset-chip:nth-child(-n+3) { grid-column: span 4; }
+  .dscc-filters-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .dscc-filters-grid .dscc-field { grid-column: span 2; }
+  .dscc-filters-grid .dscc-field:nth-last-child(-n+2) { grid-column: span 3; }
+  .dscc-filters-grid .dscc-field:nth-child(3) .dscc-menu { left: auto; right: 0; }
+  .dscc-filters-grid .dscc-field:nth-child(4) .dscc-menu { left: 0; right: auto; }
+}
+@container (max-width: 620px) {
+  .dscc-filters-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .dscc-filters-search { grid-column: 1 / -1; }
+  .dscc-filters-row .dscc-menu { left: 0; right: auto; }
+  .dscc-filters-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dscc-filters-grid .dscc-field:nth-child(n) { grid-column: auto; }
+  .dscc-filters-grid .dscc-field:nth-child(3) { grid-column: 1 / -1; }
+  .dscc-filters-grid .dscc-field:nth-child(2) .dscc-menu { left: auto; right: 0; }
+  .dscc-filters-grid .dscc-field:nth-child(3) .dscc-menu { left: 0; right: auto; }
+  .dscc-row {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "check main side" "check time side"; gap: 2px 10px;
+  }
+  .dscc-row-check { grid-area: check; }
+  .dscc-row-main { grid-area: main; }
+  .dscc-row-time { grid-area: time; }
+  .dscc-row-side { grid-area: side; gap: 2px; }
+  .dscc-row-actions span { display: none; }
+  .dscc-panel-cost { flex-basis: 100%; order: 1; }
+}
+@container (max-width: 500px) {
+  .dscc-preset-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dscc-preset-row .dscc-preset-chip { grid-column: auto; }
+  .dscc-preset-row .dscc-preset-chip:first-child { grid-column: 1 / -1; }
+  .dscc-preset-chip { padding: 4px; font-size: 12px; }
+  .dscc-panel-icon { display: none; }
+  .dscc-row, .dscc-panel-bulk { padding-inline: 10px; }
+  .dscc-panel-bulk .dscc-field-label { display: none; }
+  .dscc-panel-bulk .dscc-selector { padding: 0; }
+  .dscc-row-side { flex-direction: column; }
+  .dscc-row-actions span { display: inline; }
+  .dscc-row-time { font-size: 11px; }
+}
 `;
     function Styles() {
       return h("style", { "data-dscc": "styles" }, CSS);
@@ -1069,7 +1160,11 @@ window.__ModuleLoader__.load({
         );
       };
     }
-    // IconChevronDownOutline：官方下拉触发器右侧那枚箭头。
+    const IconRefresh = makeIcon(["M14 2v4h-4M2 14v-4h4", "M14 6A6.3 6.3 0 0 0 2 6M2 10a6.3 6.3 0 0 0 12 0"], 16);
+    const IconFilter = makeIcon(["M1 4.5h3m4 0h7M1 11.5h7m4 0h3", "M8 4.5a2 2 0 1 1-4 0 2 2 0 0 1 4 0M12 11.5a2 2 0 1 1-4 0 2 2 0 0 1 4 0"], 16);
+    const IconFolder = makeIcon(["M1 4a1 1 0 0 1 1-1h4l2 2h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1Z"], 16);
+    const IconTrash = makeIcon(["M1.5 4h13M6 4V2h4v2M3.5 4l.7 10h7.6l.7-10M6.5 6v6M9.5 6v6"], 16);
+    const IconCleanup = makeIcon(["M11 2H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h1v3l3-3h2M4.5 5h5M4.5 8H8", "M12.5 6Q13 9 15.5 9.5Q13 10 12.5 13Q12 10 9.5 9.5Q12 9 12.5 6Z"], 22);
     const IconChevronDown = makeIcon(
       ["M4 6L7.29289 9.29289C7.68342 9.68342 8.31658 9.68342 8.70711 9.29289L12 6"],
       14,
@@ -1241,7 +1336,7 @@ window.__ModuleLoader__.load({
             "aria-haspopup": "menu",
             "aria-expanded": open,
             "aria-label": props.label,
-            title: props.title,
+            title: props.title || activeLabel,
             disabled: props.disabled === true,
             onClick: () => setOpen((v) => !v),
           },
@@ -1322,7 +1417,7 @@ window.__ModuleLoader__.load({
       };
     }
 
-    /** 由 contextMenus 数据贡献的 run 回调调用：打开确认弹窗。 */
+    /** 侧栏菜单和面板行共用单条删除确认入口。 */
     function openDeleteConfirm(sessionId, displayTitle) {
       if (typeof sessionId !== "string" || sessionId === "") return;
       setDialog({ sessionId, displayTitle: displayTitle || sessionId, busy: false, result: null, error: null });
@@ -1895,7 +1990,7 @@ window.__ModuleLoader__.load({
                 )
               : null,
             // 批量删除是**一次请求**，没有「已完成几条」的中间状态。
-            isBulk ? h("p", { key: "bulkBusyNote", className: "dscc-warn" }, t("panel.busyNote")) : null,
+            isBulk ? h("p", { key: "bulkBusyNote", className: "dscc-preview-note" }, t("panel.busyNote")) : null,
             isBulk
               ? null
               : h(
@@ -1976,6 +2071,9 @@ window.__ModuleLoader__.load({
       if (params.blank) query.set("blank", params.blank);
       if (params.kind) query.set("kind", params.kind);
       if (params.pinned === true || params.pinned === "true") query.set("pinned", "true");
+      if (params.preset) query.set("preset", params.preset);
+      if (typeof params.lastActivityBefore === "number") query.set("lastActivityBefore", String(params.lastActivityBefore));
+      if (typeof params.lastActivityAfter === "number") query.set("lastActivityAfter", String(params.lastActivityAfter));
       if (params.refresh === true) query.set("refresh", "true");
       query.set("page", String(params.page ?? 1));
       query.set("pageSize", String(params.pageSize ?? 50));
@@ -1991,31 +2089,20 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /**
-     * 一行的状态徽标（只用真实令牌）。
-     *
-     * 归档行**优先**显示「已归档」：归档是行最重要的身份信息
-     * （官方侧栏对归档行同样整格留空、只显示归档标记），
-     * 而「可删除/运行中」对归档行是次要信息。
-     * 子代理行显示「子代理」—— 官方侧栏**默认隐藏**这些行
-     * （`origin: 'subagent'`），所以一旦它们出现在列表里（kind=subagent/all），
-     * 必须明确标出身份，避免用户误以为那是普通会话。
-     * **身份未知**的行（`classification === 'unknown'`，摘要兜底行）单独标「未知」：
-     * 它们既不是主会话也不是子代理，界面上必须能看出来「这一行身份没定下来」，
-     * 否则用户在默认视图里看到它就会当成主会话删掉。
-     * 注意：**归档 ≠ 不可删除**、**子代理 ≠ 不可删除**、**未知 ≠ 不可删除** ——
-     * 三者都只是身份/可见性，数据仍在磁盘上，所以都照常可勾选删除。
-     */
+    // 操作受限的原因优先展示，避免归档标记遮住置顶或运行状态。
     function StateBadge({ row, t }) {
-      if (row.archived === true) {
-        return h("span", { className: "dscc-badge dscc-badge-archived" }, t("panel.archivedRow"));
-      }
       if (row.pinned === true) {
         return h(
           "span",
           { className: "dscc-badge dscc-badge-pinned", title: t("panel.pinnedBadgeHint") },
           t("panel.pinnedBadge"),
         );
+      }
+      if (row.running) {
+        return h("span", { className: "dscc-badge dscc-badge-running" }, t("panel.running"));
+      }
+      if (row.archived === true) {
+        return h("span", { className: "dscc-badge dscc-badge-archived" }, t("panel.archivedRow"));
       }
       if (row.sidechat === true) {
         return h("span", { className: "dscc-badge dscc-badge-subagent" }, t("panel.sidechatRow"));
@@ -2029,9 +2116,6 @@ window.__ModuleLoader__.load({
       }
       if (row.subagent === true) {
         return h("span", { className: "dscc-badge dscc-badge-subagent" }, t("panel.subagentRow"));
-      }
-      if (row.running) {
-        return h("span", { className: "dscc-badge dscc-badge-running" }, t("panel.running"));
       }
       if (row.deletable) {
         return h("span", { className: "dscc-badge dscc-badge-ok" }, t("panel.idle"));
@@ -2052,104 +2136,248 @@ window.__ModuleLoader__.load({
      * 旧宿主不回 `titleState` 时退化成 `blank` 判断（与修复前的信息量一致，
      * 不会因为字段缺失把「空会话」误报成「读取失败」）。
      */
-    function titleText(row, t) {
-      if (row.title !== null && row.title !== "") return row.title;
+    function rowTitle(row, t) {
+      if (row.title) return { text: row.title, hint: row.title, showId: false };
+      // 有内容但没有可读标题时，保留 ID 供删除前核对。
       if (row.titleState === "blank" || (row.titleState === undefined && row.blank === true)) {
-        return t("panel.titleBlank");
+        return { text: t("panel.titleBlank"), hint: t("panel.titleBlankHint"), showId: false };
       }
-      if (row.titleState === "empty") return t("panel.titleEmpty");
-      return t("panel.titleUnread");
-    }
-
-    function titleHint(row, t) {
-      if (row.title !== null && row.title !== "") return row.title;
-      if (row.titleState === "blank" || (row.titleState === undefined && row.blank === true)) {
-        return t("panel.titleBlankHint");
+      if (row.titleState === "empty") {
+        return { text: t("panel.titleEmpty"), hint: t("panel.titleEmptyHint"), showId: true };
       }
-      if (row.titleState === "empty") return t("panel.titleEmptyHint");
-      return t("panel.titleUnreadHint");
+      return { text: t("panel.titleUnread"), hint: t("panel.titleUnreadHint"), showId: true };
     }
 
-    /**
-     * 无标题行是否要显示会话 id。
-     *
-     * 规则：**有标题 → 不显示**（标题就是身份）；**有内容但没读到标题 → 显示**
-     * （它是一条真会话，用户得能核对是哪一条）；**空会话 → 不显示**
-     * （它本来就没有标题，实测占 78%，全印 UUID 会把真会话淹掉）；
-     * **确认无标题（empty）→ 显示** —— 它和 unread 一样是「有内容的真会话」，
-     * 删错了代价一样大，所以同样要靠 id 核对。两者只在文案与提示上区分。
-     */
-    function showRowId(row, t) {
-      if (row.title !== null && row.title !== "") return false;
-      return titleText(row, t) !== t("panel.titleBlank");
-    }
-
-    /** 时间戳的人类可读显示（本地化用 toLocaleString，失败回退原串）。 */
+    const timeFormatter = new Intl.DateTimeFormat(undefined, {
+      year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    });
     function formatTime(value) {
-      if (typeof value !== "string" || value === "") return "—";
-      try {
-        return new Date(value).toLocaleString();
-      } catch {
-        return value;
-      }
+      if (typeof value !== "string" || !value) return "—";
+      const date = new Date(value);
+      return Number.isNaN(date.getTime()) ? value : timeFormatter.format(date);
     }
 
-    /**
-     * 批量管理面板 —— 注册到 `main`（kind: keyed）+ `sidebar.panellist` 图标入口。
-     * 用 `ctx.layout.selectPanel(id)` 打开，与 dsh-context 同一范式。
-     *
-     * 它**不碰 DOM**、不读宿主 DOM，只走自己的 Host 端点；样式只用主题令牌。
-     */
+    function SessionRow({ row, t, checked, busy, onCheck, sort }) {
+      const disabled = busy || !row.deletable;
+      const time = formatTime(sort === "created" ? row.createdAt : row.updatedAt ?? row.createdAt);
+      const name = row.title || row.sessionId;
+      const title = rowTitle(row, t);
+      return h(
+        "div", { className: "dscc-row", "data-selected": checked ? "true" : "false" },
+        h("input", {
+          type: "checkbox", className: "dscc-row-check", checked, disabled,
+          "aria-label": t("panel.selectOne", { name }),
+          onChange: (event) => onCheck(row.sessionId, event.target.checked),
+        }),
+        h(
+          "div", { className: "dscc-row-main" },
+          h("div", {
+            className: row.title ? "dscc-row-title" : "dscc-row-title dscc-row-title-empty",
+            title: title.hint,
+          }, title.text),
+          h(
+            "div", {
+              className: "dscc-row-meta",
+              title: `${row.sessionId} · ${row.project ?? "—"} · ${time}`,
+            },
+            title.showId ? h("code", { className: "dscc-row-id" }, row.sessionId) : null,
+            h(IconFolder, { size: 14 }),
+            row.project ?? "—",
+          ),
+        ),
+        h("span", { className: "dscc-row-time" }, time),
+        h(
+          "div", { className: "dscc-row-side" },
+          h("span", { className: "dscc-row-badge" }, h(StateBadge, { row, t })),
+          h(
+            "button", {
+              type: "button", className: "dscc-btn dscc-btn-small dscc-row-actions", disabled,
+              "aria-label": `${t("panel.deleteOne")} ${name}`,
+              title: row.blockedReason || t("panel.deleteOne"),
+              onClick: () => openDeleteConfirm(row.sessionId, row.title),
+            },
+            h(IconTrash, { size: 15 }), h("span", null, t("panel.deleteOne")),
+          ),
+        ),
+      );
+    }
+
+    function SelectionBar({ t, ids, deletableIds, hiddenCount, setSelected, busy, sort, onSort }) {
+      const count = ids.length;
+      const all = count > 0 && count === deletableIds.length;
+      return h(
+        "div", { className: "dscc-panel-bulk" },
+        h(
+          "button", {
+            type: "button", className: "dscc-btn dscc-select-page", role: "checkbox",
+            "aria-checked": all ? "true" : count ? "mixed" : "false",
+            disabled: busy || !deletableIds.length, title: t("panel.selectAllHint"),
+            onClick: () => setSelected(all ? {} : Object.fromEntries(deletableIds.map((id) => [id, true]))),
+          },
+          h("span", { className: "dscc-check-mark" }, all ? h(IconCheck, { medium: true }) : count ? "−" : null),
+          t("panel.selectPage"),
+        ),
+        count ? h("span", { className: "dscc-panel-count" }, t("panel.selected", { count })) : null,
+        hiddenCount ? h("span", { className: "dscc-panel-hidden" }, t("panel.hiddenSelection", { count: hiddenCount })) : null,
+        count ? h("button", {
+          type: "button", className: "dscc-btn dscc-btn-small", onClick: () => setSelected({}),
+        }, t("panel.clearSelection")) : null,
+        count ? h("button", {
+          type: "button", className: "dscc-btn dscc-btn-small dscc-btn-danger", disabled: busy,
+          onClick: () => setDialog({
+            sessionId: ids.join("、"), displayTitle: t("panel.selected", { count }),
+            busy: false, result: null, error: null, bulkIds: ids,
+          }),
+        }, t("panel.deleteSelected", { count })) : null,
+        h(FilterField, {
+          label: t("panel.sort"), value: sort, onChange: onSort,
+          options: [
+            { value: "activity", label: t("panel.sortActivity") },
+            { value: "created", label: t("panel.sortCreated") },
+          ],
+        }),
+      );
+    }
+
+    // 预设只覆盖候选条件，保留用户的项目、搜索词、会话类型和排序。
+    const DEFAULT_FILTERS = { running: "", archived: "show", blank: "hide", pinned: "" };
+    const INITIAL_PARAMS = {
+      ...DEFAULT_FILTERS, query: "", project: "", kind: "main", sort: "activity",
+      preset: "", page: 1, pageSize: 50,
+    };
+    const QUICK_PRESETS = [
+      { key: "", labelKey: "panel.presetAll" },
+      { key: "blank", labelKey: "panel.presetBlank", patch: { blank: "only" } },
+      { key: "project-archived", labelKey: "panel.presetProjectArchived", patch: { archived: "only" } },
+      { key: "archived-30d", labelKey: "panel.presetArchived30", patch: { archived: "only" } },
+      { key: "archived-90d", labelKey: "panel.presetArchived90", patch: { archived: "only" } },
+      { key: "idle-30d", labelKey: "panel.presetIdle30" },
+      { key: "idle-90d", labelKey: "panel.presetIdle90" },
+    ];
+
+    function PresetBar({ t, activeKey, notice, onPick }) {
+      const active = QUICK_PRESETS.find((preset) => preset.key === activeKey);
+      return h(
+        "div",
+        { className: "dscc-preset-bar", "data-dscc": "quick-presets" },
+        h(
+          "div",
+          { className: "dscc-preset-row", role: "group", "aria-label": t("panel.quickPresets") },
+          ...QUICK_PRESETS.map((preset) =>
+            h("button", {
+              key: preset.key, type: "button", className: "dscc-preset-chip",
+              "aria-pressed": activeKey === preset.key,
+              "data-preset-key": preset.key,
+              title: t("panel.presetHint"),
+              onClick: () => onPick(preset),
+            }, t(preset.labelKey)),
+          ),
+        ),
+        activeKey || notice
+          ? h("div", { className: "dscc-preset-note", role: "status" },
+              activeKey ? t("panel.presetActiveBanner", { label: t(active.labelKey) }) : null,
+              notice ? h("span", { className: "dscc-preset-notice" }, t(notice)) : null,
+            )
+          : null,
+      );
+    }
+
+    const FILTER_FIELDS = [
+      { name: "running", label: "state", choices: [["", "stateAll"], ["idle", "stateIdle"], ["running", "stateRunning"]] },
+      { name: "kind", label: "kind", hint: "kindHint",
+        choices: [["main", "kindMain"], ["subagent", "kindSubagent"], ["unknown", "kindUnknown"], ["all", "kindAll"]] },
+      { name: "archived", label: "archived", hint: "archivedHint",
+        choices: [["default", "archivedHide"], ["show", "archivedShow"], ["only", "archivedOnly"]] },
+      { name: "blank", label: "blankFilter", hint: "blankHint",
+        choices: [["hide", "blankHide"], ["show", "blankShow"], ["only", "blankOnly"]] },
+      { name: "pinned", label: "pinned", hint: "pinnedBadgeHint", choices: [["", "pinnedAll"], ["true", "pinnedOnly"]] },
+    ];
+
+    function FilterField({ label, title, value, options, onChange }) {
+      return h(
+        "div", { className: "dscc-field" },
+        h("span", { className: "dscc-field-label" }, label),
+        h(SelectMenu, { label, title, value, options, onChange }),
+      );
+    }
+
+    function FilterToolbar({ t, params, projects, blankHiddenCount, query, onQuery, onFilter }) {
+      const [expanded, setExpanded] = React.useState(false);
+      const count = FILTER_FIELDS.filter(({ name }) => params[name] !== INITIAL_PARAMS[name]).length;
+      return h(
+        "div", { className: "dscc-filters" },
+        h(
+          "div", { className: "dscc-filters-row" },
+          h(
+            "div", { className: "dscc-search dscc-filters-search" },
+            h(IconSearch, { className: "dscc-search-icon" }),
+            h("input", {
+              className: "dscc-input", type: "search", value: query,
+              placeholder: t("panel.search"), "aria-label": t("panel.searchLabel"),
+              onChange: (event) => onQuery(event.target.value),
+            }),
+            query ? h("button", {
+              className: "dscc-btn dscc-clear-search", type: "button", "aria-label": t("panel.clearSearch"),
+              onClick: () => onQuery(""),
+            }, h(IconClose, null)) : null,
+          ),
+          h(FilterField, {
+            label: t("panel.project"), value: params.project,
+            options: [
+              { value: "", label: t("panel.projectAll") },
+              ...projects.map((project) => ({ value: project, label: project })),
+            ],
+            onChange: (project) => onFilter({ project }),
+          }),
+          h("button", {
+            type: "button", className: "dscc-btn dscc-filter-toggle",
+            "aria-expanded": expanded, onClick: () => setExpanded((open) => !open),
+          }, h(IconFilter, null), t("panel.filters"), count ? h("span", { className: "dscc-filter-count" }, count) : null),
+        ),
+        h(
+          "div", { className: "dscc-filters-grid", hidden: !expanded },
+          ...FILTER_FIELDS.map(({ name, label, hint, choices }) => h(FilterField, {
+            key: name, label: t("panel." + label), title: hint ? t("panel." + hint) : undefined,
+            value: params[name],
+            options: choices.map(([value, key]) => ({
+              value,
+              label: key === "blankHide" && blankHiddenCount > 0
+                ? t("panel.blankHideCount", { n: blankHiddenCount })
+                : t("panel." + key),
+            })),
+            onChange: (next) => onFilter({ [name]: next }),
+          })),
+        ),
+      );
+    }
+
     function DialogueCleanupPanel(props) {
       useLocaleTick();
-      // 与菜单项、弹窗统一：优先用 slot 注入的 `t` 席位（官方权威路径），
-      // 其次 ctx.locale.bind(ns)，最后才内置表。此前这里只读 tt()，等于绕过了
-      // 框架注入的翻译席位 —— 见 makeTranslator 的优先级说明。
       const t = makeTranslator(props?.t);
-      // 设置页里的内容列自己会滚动，面板不再撑满视口高度。
       const inSection = props?.variant === "section";
-
-      const [params, setParams] = React.useState({
-        query: "",
-        project: "",
-        running: "",
-        // 归档三选一（照官方语义）：default 隐藏已归档 / show 全部对话 / only 仅显示已归档。
-        //
-        // 【默认值 · 按用户要求刻意偏离官方】官方侧栏默认 `default`（隐藏已归档）；
-        // 本插件面板**默认 `show`（显示已归档）**。原因：这是一个「清理」工具，
-        // 隐藏已归档会让用户看不到本该能删掉的会话（归档 ≠ 删除，仍占磁盘），
-        // 用户明确要求「归档那一栏默认显示已归档」。
-        // 归档行仍带 `已归档` 徽标，与普通会话可区分，不会误删。
-        archived: "show",
-        // 会话类型三选一：main（默认，照官方隐藏子代理）/ subagent / all。
-        kind: "main",
-        // 空会话三选一：hide（默认，照官方侧栏）/ show / only。
-        //
-        // 【为什么默认 hide —— 这是「一屏（无标题）」的真正解法】
-        // 空会话 = 从未收到过用户消息的会话，日志只有 5 行初始化事件（约 588 字节），
-        // 本来就不该有标题。实测某个宿主里 254 条会话有 199 条是空会话，
-        // 一行一条会把面板首屏刷成一片「（无标题）」，真会话被挤到后面。
-        //
-        // 官方侧栏的判据（`@deepseek-ai/dsh-client-ui-workspace/lib/client.js`
-        // 的 `sessionVisible()`）：
-        //     `if (session.blank && session.id !== current) return false;`
-        // 即默认只留当前那一条。本插件默认值跟官方一致（hide），
-        // 另给 `show` / `only` 两个显式出口用于排查与批量清理。
-        // 服务端 `blankFilter` 的默认值必须与此一致（有测试钉住两端）。
-        blank: "hide",
-        pinned: "",
-        sort: "activity",
-        page: 1,
-        pageSize: 50,
-      });
+      const [params, setParams] = React.useState(INITIAL_PARAMS);
       const [state, setState] = React.useState({ status: "loading", value: null, error: null });
+      const [presetNotice, setPresetNotice] = React.useState("");
       const [selected, setSelected] = React.useState({});
-      // 【实测修复 · H2/M4】这里原有一对 `busy` / `result` state。
-      // 它们只被已删除的 `doDelete`（内联批量删除的旧实现）写入 ——
-      // 而面板真正走的是「删除所选 → 打开确认弹窗 → DeleteDialog.run()」这条路径，
-      // 进度与结果都记在弹窗自己的 state 里。于是 `busy` 恒为 null、
-      // `result` 恒为 null：所有 `busy !== null` 的禁用条件、进度文字、
-      // 结果条全都不可能触发。一并删掉，避免「看着是活的」的假象。
+      const [queryInput, setQueryInput] = React.useState("");
+      const pickPreset = ({ key, patch }) => {
+        if (key === "project-archived" && !params.project) {
+          setPresetNotice("panel.presetNeedProject");
+          return;
+        }
+        setPresetNotice("");
+        setSelected({}); // 铁律：切换预设绝不带入旧勾选
+        setParams((prev) => ({
+          ...prev, ...DEFAULT_FILTERS, running: key ? "idle" : "", ...patch,
+          query: queryInput, preset: key, page: 1,
+        }));
+      };
+      const updateFilterManually = (patch) => {
+        setPresetNotice("");
+        setSelected({});
+        setParams((prev) => ({ ...prev, ...patch, query: queryInput, preset: "", page: 1 }));
+      };
+
       const [reloadTick, setReloadTick] = React.useState(0);
       // 行菜单 / 批量弹窗删完后会推一个模块级信号；面板据此自动刷新。
       const externalReload = useReloadSignal();
@@ -2160,14 +2388,16 @@ window.__ModuleLoader__.load({
         }
       }, [externalReload]);
 
-      // 防抖后的查询词：输入框用本地 state，请求用防抖值，避免每敲一个字打一次端点。
-      const [queryInput, setQueryInput] = React.useState("");
+      // 切换视图时同步提交当前搜索词，避免旧计时器随后清掉新预设。
       React.useEffect(() => {
+        if (params.query === queryInput) return;
         const timer = setTimeout(() => {
-          setParams((prev) => (prev.query === queryInput ? prev : { ...prev, query: queryInput, page: 1 }));
+          setPresetNotice("");
+          setSelected({});
+          setParams((prev) => ({ ...prev, query: queryInput, preset: "", page: 1 }));
         }, 300);
         return () => clearTimeout(timer);
-      }, [queryInput]);
+      }, [queryInput, params.query]);
 
       React.useEffect(() => {
         let cancelled = false;
@@ -2182,6 +2412,7 @@ window.__ModuleLoader__.load({
           // 任一端漏掉，下拉框就变成「只看不生效」。两处由同一条测试覆盖。
           blank: params.blank,
           pinned: params.pinned === "true" || params.pinned === true,
+          preset: params.preset || undefined,
           sort: params.sort,
           page: params.page,
           pageSize: params.pageSize,
@@ -2195,7 +2426,7 @@ window.__ModuleLoader__.load({
 
         fetchList(request).then((body) => {
           if (cancelled) return;
-          if (body.ok === true) setState({ status: "ready", value: body.value, error: null });
+          if (body.ok === true) setState({ status: "ready", value: body.value, error: null, params });
           else setState({ status: "error", value: null, error: body.error ?? { code: "internal" } });
         });
         return () => {
@@ -2205,286 +2436,31 @@ window.__ModuleLoader__.load({
 
       const value = state.value;
       const items = Array.isArray(value?.items) ? value.items : [];
-      // 【「一屏无标题」的提示条】默认视图隐藏空会话（照官方 sessionVisible），
-      // 但必须让用户知道「隐藏了 N 条」，否则会以为会话被插件弄丢了。
-      // 只在 hide 档、且确实隐藏了内容时提示；show/only 档不提示。
-      //
-      // **必须用 `hiddenInView` 而不是 `total`**：`total` 是全库口径，提示条说的是
-      // 「你这个视图里刚才消失了多少条」。两者在 kind=all 下恰好相等，一加筛选就分叉
-      // —— 实测 `kind=main&blank=hide` 全库 13 条、本视图只藏 12 条，用 total 会报 13。
-      // 旧宿主没有 `hiddenInView` 时回退到 `total`（此时行为与修复前一致，不至于不提示）。
-      const blankHiddenCount =
-        params.blank === "hide" && Number.isInteger(value?.blank?.hiddenInView)
-          ? value.blank.hiddenInView
-          : params.blank === "hide" && Number.isInteger(value?.blank?.total)
-            ? value.blank.total
-            : 0;
-      const selectedIds = Object.keys(selected).filter((id) => selected[id] === true);
-      const deletableOnPage = items.filter((row) => row.deletable === true);
-
-      /**
-       * 【安全修正】选中项只在**当前可见页**内有效，且必须**当前可删除**。
-       *
-       * 旧行为：`selected` 是跨页/跨筛选累积的。用户在「可删除」筛选下勾 20 行 →
-       * 改成「运行中」筛选（或不带筛选翻页）→ 表格里已经看不到那些行了，
-       * 但工具条仍显示「已选 20 个 / 删除所选（20）」，点下去就把**看不见的会话**删了。
-       * 对一个不可逆操作来说，这是不能接受的：用户无法复核自己正在删什么。
-       *
-       * 【实测修复 · M3】这里原来只查了 `visibleIds`，**没有**查 `deletable` ——
-       * 与上一段注释「且当前可删除」的承诺不符（注释说了，代码没做）。
-       * 后果：某行勾选时是空闲的，之后它开始运行（宿主 `running=true`），
-       * 刷新后该行仍在当前页、勾选仍有效，于是被提交进批量删除，
-       * 宿主逐条返回 `refused` —— 用户看到一个费解的「部分失败」。
-       *
-       * 现在按注释兑现：`deletableIds` 只收当前页**且 Host 判定可删除**的行。
-       * 运行中的行会自动从选中集里掉出去，不会进入请求。
-       */
-      const visibleIds = new Set(items.map((row) => row.sessionId));
-      const visibleKey = items.map((row) => row.sessionId).join("|");
-      const deletableIdSet = new Set(deletableOnPage.map((row) => row.sessionId));
-      // 可删除集合的指纹：用于让清理 effect 在「运行状态变了但可见 id 没变」时也重跑。
-      const deletableKey = deletableOnPage.map((row) => row.sessionId).join("|");
-      const effectiveSelectedIds = selectedIds.filter(
-        (id) => visibleIds.has(id) && deletableIdSet.has(id),
-      );
-      const hiddenSelectedCount = selectedIds.length - effectiveSelectedIds.length;
-
+      // 优先显示当前筛选视图隐藏的条数，旧宿主只提供全库总数。
+      const hiddenInView = value?.blank?.hiddenInView;
+      const blankHiddenCount = params.blank === "hide"
+        ? (Number.isInteger(hiddenInView) ? hiddenInView : value?.blank?.total ?? 0)
+        : 0;
+      // 只允许操作当前页仍可删除的行。加载期间保留旧列表以避免布局跳动。
+      const busy = state.status === "loading" || (value !== null && state.params !== params) || params.query !== queryInput;
+      const deletableIds = items.filter((row) => row.deletable === true).map((row) => row.sessionId);
+      const effectiveSelectedIds = deletableIds.filter((id) => selected[id] === true);
+      const hiddenSelectedCount = Object.keys(selected).length - effectiveSelectedIds.length;
       React.useEffect(() => {
-        // 视图变化后把不再可见/不可删除的勾选真正清掉，保证 UI 计数与可删集合一致。
-        // 【M3 配套】这里也必须查 deletable —— 否则 `effectiveSelectedIds` 已经把它排除了
-        // （计数正确），但 `selected` 里仍留着该行；一旦它重新变为可删除，
-        // 勾选会「自己复活」，与「视图一变勾选即失效」的承诺不符。
+        if (hiddenSelectedCount > 0) {
+          setSelected(Object.fromEntries(effectiveSelectedIds.map((id) => [id, true])));
+        }
+      }, [state.value, hiddenSelectedCount]);
+
+      const checkRow = (id, checked) => {
         setSelected((prev) => {
-          let changed = false;
-          const next = {};
-          for (const [id, on] of Object.entries(prev)) {
-            if (on !== true) continue;
-            if (visibleIds.has(id) && deletableIdSet.has(id)) next[id] = true;
-            else changed = true;
-          }
-          return changed ? next : prev;
+          const next = { ...prev };
+          if (checked) next[id] = true;
+          else delete next[id];
+          return next;
         });
-        // 依赖里带上「可删除集合」的指纹：会话的运行状态变化会刷新列表，
-        // 此时即便可见 id 未变，可删除集合也可能变了，必须重跑清理。
-      }, [visibleKey, deletableKey]);
+      };
 
-      // ── 筛选区（等宽网格）──
-      // 用 CSS Grid 定列（标签列定宽 + 控件列定宽），所有行标签右对齐、控件等宽 —— 天然整齐。
-      // 标签与控件是**两个网格项**（不能塞进同一个普通 <label>，那样整个 label 只占一格，
-      // 网格就退化成一格一个控件，对齐失效）。
-      // 解法：<label> 用 display:contents —— 它自身不生成盒子，
-      // 其子节点（标签 span + 控件）**直接成为网格项**，于是既有对齐、又保留
-      // 「点标签聚焦控件」的原生语义（button 是 labelable 元素，点击会转发给它）。
-      const field = (labelKey, control) =>
-        h("label", { className: "dscc-field" }, h("span", { className: "dscc-field-label" }, t(labelKey)), control);
-
-      /** 官方形态的下拉：选择器药丸 + 内联 Menu（替代原生 select）。 */
-      const select = (labelKey, current, options, onPick, hintKey) =>
-        field(
-          labelKey,
-          h(SelectMenu, {
-            label: t(labelKey),
-            title: hintKey ? t(hintKey) : undefined,
-            value: current,
-            options,
-            onChange: (next) => onPick(next),
-          }),
-        );
-
-      const toolbar = h(
-        "div",
-        { className: "dscc-filters" },
-        // 第 1 行：搜索 + 刷新
-        h(
-          "div",
-          { className: "dscc-filters-row" },
-          // 官方搜索框：前置图标绝对定位在左 12px，输入框左内边距让位。
-          h(
-            "div",
-            { className: "dscc-search dscc-filters-search" },
-            h(IconSearch, { className: "dscc-search-icon" }),
-            h("input", {
-              className: "dscc-input",
-              type: "search",
-              value: queryInput,
-              placeholder: t("panel.search"),
-              "aria-label": t("panel.searchLabel"),
-              onChange: (event) => setQueryInput(event.target.value),
-            }),
-          ),
-          h(
-            "button",
-            {
-              type: "button",
-              className: "dscc-btn",
-              disabled: state.status === "loading",
-              onClick: () => { void refreshHostSessions(); pendingForceReload = true; setReloadTick((n) => n + 1); },
-            },
-            state.status === "loading" ? t("panel.refreshing") : t("panel.refresh"),
-          ),
-        ),
-        // 第 2 行起：2×2 等宽筛选网格
-        h(
-          "div",
-          { className: "dscc-filters-grid" },
-          select(
-            "panel.project",
-            params.project,
-            [
-              { value: "", label: t("panel.projectAll") },
-              ...(Array.isArray(value?.projects) ? value.projects : []).map((project) => ({
-                value: project,
-                label: project,
-              })),
-            ],
-            (next) => setParams((prev) => ({ ...prev, project: next, page: 1 })),
-          ),
-          select(
-            "panel.state",
-            params.running,
-            [
-              { value: "", label: t("panel.stateAll") },
-              { value: "idle", label: t("panel.stateIdle") },
-              { value: "running", label: t("panel.stateRunning") },
-            ],
-            (next) => setParams((prev) => ({ ...prev, running: next, page: 1 })),
-          ),
-          // 会话类型：官方侧栏默认隐藏子代理行；这里给显式四选一，
-          // 让用户既能看主会话（默认，与侧栏一致），也能专门清理子代理会话，
-          // 还能单独查看**身份未知**的会话（摘要兜底行等）——它们既不是主会话
-          // 也不是子代理，绝不能混进主会话视图里让人误删。
-          select(
-            "panel.kind",
-            params.kind,
-            [
-              { value: "main", label: t("panel.kindMain") },
-              { value: "subagent", label: t("panel.kindSubagent") },
-              { value: "unknown", label: t("panel.kindUnknown") },
-              { value: "all", label: t("panel.kindAll") },
-            ],
-            (next) => setParams((prev) => ({ ...prev, kind: next, page: 1 })),
-            "panel.kindHint",
-          ),
-          // 归档三选一，文案照官方侧栏视图选项。
-          select(
-            "panel.archived",
-            params.archived,
-            [
-              { value: "default", label: t("panel.archivedHide") },
-              { value: "show", label: t("panel.archivedShow") },
-              { value: "only", label: t("panel.archivedOnly") },
-            ],
-            (next) => setParams((prev) => ({ ...prev, archived: next, page: 1 })),
-            "panel.archivedHint",
-          ),
-          // 空会话三选一。这是「一屏无标题」的真正开关 —— 详见 params.blank 的注释。
-          //
-          // 【为什么条数写在这里，而不是另起一条提示横条】
-          // 之前默认视图上方还有一条常驻横条「已隐藏 N 条空会话」+ 一个「仅显示空会话」
-          // 按钮。但下拉框本身就在说「隐藏空会话」，横条里的按钮又与下拉第三项完全等价
-          // —— 同一件事在一屏里说了两遍，且横条还多占一行高度。现在把条数并进选中项的
-          // 文字里：信息一点没少（仍然是「本视图藏了多少条」），但只有一处出口。
-          // 条数只属于 hide 档，所以只给 hide 那个选项加后缀。
-          select(
-            "panel.blankFilter",
-            params.blank,
-            [
-              {
-                value: "hide",
-                label:
-                  blankHiddenCount > 0
-                    ? t("panel.blankHideCount", { n: blankHiddenCount })
-                    : t("panel.blankHide"),
-              },
-              { value: "show", label: t("panel.blankShow") },
-              { value: "only", label: t("panel.blankOnly") },
-            ],
-            (next) => setParams((prev) => ({ ...prev, blank: next, page: 1 })),
-            "panel.blankHint",
-          ),
-          select(
-            "panel.pinned",
-            params.pinned,
-            [
-              { value: "", label: t("panel.pinnedAll") },
-              { value: "true", label: t("panel.pinnedOnly") },
-            ],
-            (next) => setParams((prev) => ({ ...prev, pinned: next, page: 1 })),
-            "panel.pinnedBadgeHint",
-          ),
-          select(
-            "panel.sort",
-            params.sort,
-            [
-              { value: "activity", label: t("panel.sortActivity") },
-              { value: "created", label: t("panel.sortCreated") },
-            ],
-            (next) => setParams((prev) => ({ ...prev, sort: next, page: 1 })),
-          ),
-        ),
-      );
-
-      // ── 批量操作条 ──
-      const bulk = h(
-        "div",
-        { className: "dscc-panel-bulk" },
-        h(
-          "button",
-          {
-            type: "button",
-            className: "dscc-btn",
-            disabled: deletableOnPage.length === 0,
-            title: t("panel.selectAllHint"),
-            onClick: () => {
-              const next = { ...selected };
-              const allSelected = deletableOnPage.every((row) => next[row.sessionId] === true);
-              for (const row of deletableOnPage) {
-                if (allSelected) delete next[row.sessionId];
-                else next[row.sessionId] = true;
-              }
-              setSelected(next);
-            },
-          },
-          t("panel.selectPage"),
-        ),
-        effectiveSelectedIds.length > 0
-          ? h("span", { className: "dscc-panel-count" }, t("panel.selected", { count: effectiveSelectedIds.length }))
-          : null,
-        hiddenSelectedCount > 0
-          ? h("span", { className: "dscc-panel-hidden" }, t("panel.hiddenSelection", { count: hiddenSelectedCount }))
-          : null,
-        effectiveSelectedIds.length > 0
-          ? h(
-              "button",
-              { type: "button", className: "dscc-btn", onClick: () => setSelected({}) },
-              t("panel.clearSelection"),
-            )
-          : null,
-        effectiveSelectedIds.length > 0
-          ? h(
-              "button",
-              {
-                type: "button",
-                className: "dscc-btn dscc-btn-danger",
-                onClick: () => setDialog({
-                  sessionId: effectiveSelectedIds.join("、"),
-                  displayTitle: t("panel.selected", { count: effectiveSelectedIds.length }),
-                  busy: false,
-                  result: null,
-                  error: null,
-                  bulkIds: effectiveSelectedIds,
-                }),
-              },
-              t("panel.deleteSelected", { count: effectiveSelectedIds.length }),            )
-          : null,
-      );
-
-      // 【H2/M4 已删除「结果条」】面板级 `result` 从来不会被写入（只由已删除的
-      // `doDelete` 写），所以这条结果条永远渲染 null。批量结果现在由确认弹窗
-      // 自己展示（DeleteDialog 的 state.result / bulk 分支）。
-      // 相关的 CSS 与文案键一并保留在字典里，避免其它入口引用时缺键。
-
-      // ── 表格 ──
       let tableBody;
       if (state.status === "loading" && value === null) {
         tableBody = h("div", { className: "dscc-panel-state" }, t("panel.loading"));
@@ -2513,7 +2489,7 @@ window.__ModuleLoader__.load({
                   type: "button",
                   className: "dscc-btn",
                   // 从「仅显示空会话」退回**默认视图** hide。
-                  onClick: () => setParams((prev) => ({ ...prev, blank: "hide", page: 1 })),
+                  onClick: () => updateFilterManually({ blank: "hide" }),
                 },
                 t("panel.blankHide"),
               )
@@ -2526,7 +2502,7 @@ window.__ModuleLoader__.load({
                     // 从「仅显示已归档」退回**默认视图**。默认值是 show（显示已归档），
                     // 所以这里必须回 show 而不是 default —— 否则点一下会把用户
                     // 丢进「隐藏已归档」，与面板默认状态不一致，看着像跳错页。
-                    onClick: () => setParams((prev) => ({ ...prev, archived: "show", page: 1 })),
+                    onClick: () => updateFilterManually({ archived: "show" }),
                   },
                   t("panel.archivedShow"),
                 )
@@ -2539,98 +2515,13 @@ window.__ModuleLoader__.load({
         tableBody = h(
           "div",
           { className: "dscc-listwrap" },
-          ...items.map((row) =>
-            h(
-              "div",
-              {
-                key: row.sessionId,
-                className: row.deletable ? "dscc-row" : "dscc-row dscc-row-blocked",
-              },
-              h("input", {
-                type: "checkbox",
-                className: "dscc-row-check",
-                checked: selected[row.sessionId] === true,
-                disabled: !row.deletable,
-                "aria-label": `${t("panel.deleteOne")} ${row.title || row.sessionId}`,
-                onChange: (event) => {
-                  const next = { ...selected };
-                  if (event.target.checked) next[row.sessionId] = true;
-                  else delete next[row.sessionId];
-                  setSelected(next);
-                },
-              }),
-              // 左：标题 + 一行元信息（id · 项目 · 时间），全部单行省略
-              h(
-                "div",
-                { className: "dscc-row-main" },
-                h(
-                  "div",
-                  // 【三态文案】空会话与「读不到标题」必须长得不一样，见 titleText 注释。
-                  // 占位态用 dscc-row-title-empty 降一档字重/颜色，避免和真标题抢注意力。
-                  {
-                    className:
-                      row.title === null || row.title === ""
-                        ? "dscc-row-title dscc-row-title-empty"
-                        : "dscc-row-title",
-                    title: titleHint(row, t),
-                  },
-                  titleText(row, t),
-                ),
-                h(
-                  "div",
-                  {
-                    className: "dscc-row-meta",
-                    // 会话 id 不在行内显示（36 字符的 UUID 读不了也没法用，
-                    // 还把标题挤掉半行），但**保留在悬停提示里**：
-                    // 需要精确核对身份或从日志反查时，鼠标停上去就能看到。
-                    title: `${row.sessionId} · ${row.project ?? "—"} · ${formatTime(row.updatedAt ?? row.createdAt)}`,
-                  },
-                  // 【例外】没有标题的行，id 就是它唯一的身份 —— 这时必须显示，
-                  // 否则同一个项目里几条空标题会话在视觉上完全无法区分
-                  // （而这是一个**不可逆的删除**界面，认错了行代价很大）。
-                  // 但**空会话不显示 id**：它本来就不该有标题（实测 199/254 都是这种），
-                  // 给 199 行各印一串 36 字符 UUID 只会把真会话淹掉，而它们靠
-                  // 「时间 + 项目」已足以区分（同秒创建的极端情况下仍可从悬停提示取 id）。
-                  showRowId(row, t) ? h("code", { className: "dscc-row-id" }, row.sessionId) : null,
-                  showRowId(row, t) ? h("span", { className: "dscc-row-sep" }, "·") : null,
-                  row.project ?? "—",
-                  h("span", { className: "dscc-row-sep" }, "·"),
-                  formatTime(row.updatedAt ?? row.createdAt),
-                ),
-              ),
-              // 右：徽标（定宽，保证各行对齐）+ 操作
-              h(
-                "div",
-                { className: "dscc-row-side" },
-                h("span", { className: "dscc-row-badge" }, h(StateBadge, { row, t })),
-                h(
-                  "button",
-                  {
-                    type: "button",
-                    className: "dscc-btn dscc-btn-small dscc-row-actions",
-                    disabled: !row.deletable,
-                    // 【可访问性】每行的删除按钮必须能读出「删哪一个」，
-                    // 否则一屏里全是同名的「删除」，屏幕阅读器无法区分。
-                    "aria-label": `${t("panel.deleteOne")} ${row.title || row.sessionId}`,
-                    title: row.blockedReason ?? "",
-                    onClick: () =>
-                      setDialog({
-                        sessionId: row.sessionId,
-                        displayTitle: row.title,
-                        busy: false,
-                        result: null,
-                        error: null,
-                      }),
-                  },
-                  t("panel.deleteOne"),
-                ),
-              ),
-            ),
-          ),
+          ...items.map((row) => h(SessionRow, {
+            key: row.sessionId, row, t, sort: params.sort, busy,
+            checked: row.deletable === true && selected[row.sessionId] === true, onCheck: checkRow,
+          })),
         );
       }
 
-      // ── 分页 ──
       const pageInfo = value?.page ?? { page: 1, pageSize: 50, pages: 1 };
       // 取标题的成本明细（Host 实测回传）：让「为什么这次快」可见，而不是只看到转圈。
       const titleStat = value?.titles ?? null;
@@ -2652,42 +2543,22 @@ window.__ModuleLoader__.load({
                   ? t("panel.costTruncated", { n: titleStat.truncated })
                   : "")
               : null;
-      const pager =
-        value !== null && pageInfo.pages > 1
-          ? h(
-              "div",
-              { className: "dscc-panel-pager" },
-              h(
-                "button",
-                {
-                  type: "button",
-                  className: "dscc-btn",
-                  disabled: pageInfo.page <= 1 || state.status === "loading",
-                  onClick: () => setParams((prev) => ({ ...prev, page: pageInfo.page - 1 })),
-                },
-                t("panel.prev"),
-              ),
-              h("span", null, t("panel.summary", { total: value.total, page: pageInfo.page, pages: pageInfo.pages })),
-              costText !== null ? h("span", { className: "dscc-panel-cost" }, costText) : null,
-              h(
-                "button",
-                {
-                  type: "button",
-                  className: "dscc-btn",
-                  disabled: pageInfo.page >= pageInfo.pages || state.status === "loading",
-                  onClick: () => setParams((prev) => ({ ...prev, page: pageInfo.page + 1 })),
-                },
-                t("panel.next"),
-              ),
-            )
-          : value !== null
-            ? h(
-                "div",
-                { className: "dscc-panel-pager" },
-                h("span", null, t("panel.summary", { total: value.total, page: pageInfo.page, pages: pageInfo.pages })),
-                costText !== null ? h("span", { className: "dscc-panel-cost" }, costText) : null,
-              )
-            : null;
+      const pageButton = (step, label) => {
+        if (pageInfo.pages <= 1) return null;
+        const page = pageInfo.page + step;
+        return h("button", {
+          type: "button", className: "dscc-btn dscc-btn-small",
+          disabled: page < 1 || page > pageInfo.pages || busy,
+          onClick: () => setParams((prev) => ({ ...prev, page })),
+        }, t(label));
+      };
+      const pager = value === null ? null : h(
+        "div", { className: "dscc-panel-pager" },
+        pageButton(-1, "panel.prev"),
+        h("span", null, t("panel.summary", { total: value.total, page: pageInfo.page, pages: pageInfo.pages })),
+        pageButton(1, "panel.next"),
+        costText !== null ? h("span", { className: "dscc-panel-cost" }, costText) : null,
+      );
 
       return h(
         "div",
@@ -2696,12 +2567,29 @@ window.__ModuleLoader__.load({
         h(
           "header",
           { className: "dscc-panel-head" },
-          h("h1", null, t("panel.title")),
-          h("p", null, t("panel.subtitle")),
+          h("span", { className: "dscc-panel-icon" }, h(IconCleanup, { medium: true })),
+          h("div", null, h("h1", null, t("panel.title")), h("p", null, t("panel.subtitle"))),
+          h("button", {
+            type: "button", className: "dscc-btn dscc-refresh", disabled: state.status === "loading",
+            onClick: () => {
+              void refreshHostSessions();
+              pendingForceReload = true;
+              setReloadTick((n) => n + 1);
+            },
+          }, h(IconRefresh, null), state.status === "loading" ? t("panel.refreshing") : t("panel.refresh")),
         ),
-        toolbar,
-        bulk,
-        tableBody,
+        h(PresetBar, { t, activeKey: params.preset, notice: presetNotice, onPick: pickPreset }),
+        h(FilterToolbar, {
+          t, params, projects: Array.isArray(value?.projects) ? value.projects : [], blankHiddenCount,
+          query: queryInput, onQuery: setQueryInput, onFilter: updateFilterManually,
+        }),
+        h("div", { className: "dscc-list", "aria-busy": busy },
+          h(SelectionBar, {
+            t, ids: effectiveSelectedIds, deletableIds, hiddenCount: hiddenSelectedCount, setSelected, busy,
+            sort: params.sort, onSort: (sort) => setParams((prev) => ({ ...prev, sort, page: 1 })),
+          }),
+          tableBody,
+        ),
         pager,
       );
     }

@@ -1243,7 +1243,7 @@ test("渲染：标题占位四态两两可区分（ready / blank / empty / unrea
 });
 
 /** 上面用到 await0 只是为了保持同步；这里做 CSS 层的断言（读源码文本）。 */
-test("布局 CSS：筛选网格标签列与控件列都定宽，行内容可省略", async () => {
+test("布局 CSS：筛选和会话随容器宽度重排，行内容可省略", async () => {
   const { readFile } = await import("node:fs/promises");
   const source = await readFile(CLIENT_PATH, "utf8");
   const raw = source.match(/const CSS = `([\s\S]*?)`;/)[1];
@@ -1256,72 +1256,17 @@ test("布局 CSS：筛选网格标签列与控件列都定宽，行内容可省�
   const sheet = raw.replace(/\/\*[\s\S]*?\*\//g, "");
   assert.notEqual(sheet, raw, "CSS 里应当有注释（这份剥离是必要的）");
 
-  // 【对齐输入框 · 布局不变量】
-  //
-  // 用户反馈「对齐输入框」。用真实组件树在真浏览器里量出的原始几何是：
-  //   搜索框   left=15  right=752.42   （右侧被「刷新」按钮占走）
-  //   筛选网格 left=15  right=840      ← 右边界差 87.58px
-  // 左边界本来就是齐的；不齐的是**右边界**：筛选网格铺满卡片，搜索框只到按钮左边。
-  //
-  // 修法不是去调 padding 凑数（按钮文字一长一短就又不齐），而是让两者**同列**：
-  //   .dscc-filters        → grid，两列 = [minmax(0,1fr)] [auto]
-  //   .dscc-filters-row    → display:contents（行容器不占格子）
-  //   .dscc-filters-grid   → grid-column:1（与搜索框同列）
-  // 于是左右边界由布局保证一致。用声明式断言钉住这条结构。
-  const filtersRule = /\.dscc-filters\s*\{([^}]*)\}/.exec(sheet);
-  assert.ok(filtersRule, "必须有 .dscc-filters 规则");
-  assert.match(
-    filtersRule[1],
-    /display:\s*grid/,
-    "筛选卡必须是网格（这样搜索框与筛选网格才能同列，右边界一致）",
-  );
-  assert.match(
-    filtersRule[1],
-    /grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto/,
-    "两列应为 [可收缩的主列] + [按内容宽的按钮列]",
-  );
-  assert.match(
-    sheet,
-    /\.dscc-filters-row\s*\{[^}]*display:\s*contents/,
-    "行容器必须 display:contents，否则它自成一格，搜索框与按钮无法与外层对齐",
-  );
-  // 【M1 变异发现的漏洞】原来这里写的是 /grid-column:\s*1/ —— 它**同时匹配**
-  // `grid-column: 1 / -1`（跨两列）。而跨列正是要防的回归：
-  // 网格一旦跨列，宽度就又和搜索框不一致了。所以值必须**锚定到分隔符**，
-  // 要求恰好是 1（后随 ; 或 }），并显式排除跨列写法。
-  const gridBlock = /\.dscc-filters-grid\s*\{([^}]*)\}/.exec(sheet);
-  assert.ok(gridBlock, "必须有 .dscc-filters-grid 规则");
-  assert.match(
-    gridBlock[1],
-    /grid-column:\s*1\s*(?:;|$)/m,
-    "筛选网格必须**只占第 1 列**（grid-column: 1）",
-  );
-  assert.equal(
-    /grid-column:\s*1\s*\/\s*-?\s*1/.test(gridBlock[1]),
-    false,
-    "不得跨列（grid-column: 1 / -1）—— 跨列会让宽度又与搜索框不一致",
-  );
-
-  // 网格：标签列定宽（用 auto 会让左右两组的标签各自成宽，下拉起点错开）；
-  // 控件列用 1fr 均分，长文案（「全部对话（显示已归档）」）不再被截断。
-  const gridRule = /\.dscc-filters-grid\s*\{([^}]*)\}/.exec(sheet);
-  assert.ok(gridRule, "必须有 .dscc-filters-grid 规则");
-  assert.match(
-    gridRule[1],
-    /grid-template-columns:\s*48px\s+minmax\(0,\s*1fr\)\s+48px\s+minmax\(0,\s*1fr\)/,
-    "必须是 4 列：两组「定宽标签列 + 可伸缩控件列」",
-  );
-
-  // 【中文字宽统一：分散对齐】
-  // 标签字数不一（4 字「会话类型」vs 2 字「项目」），要在**同一列宽内两端顶格**。
-  // 只用 text-align: justify 无效 —— 标签是单行，而 justify 默认不作用于最后一行，
-  // 必须同时给 text-align-last: justify，否则 2 字标签右侧会空一大块。
-  const labelRule = /\.dscc-field-label\s*\{([^}]*)\}/.exec(sheet);
-  assert.ok(labelRule, "必须有 .dscc-field-label 规则");
-  assert.match(labelRule[1], /text-align:\s*justify/, "标签必须两端对齐");
-  assert.match(labelRule[1], /text-align-last:\s*justify/, "必须补 text-align-last（单行文本 justify 不生效）");
-  assert.match(labelRule[1], /width:\s*100%/, "标签须占满定宽列，否则撑不开");
-  assert.match(labelRule[1], /white-space:\s*nowrap/, "标签不得折行");
+  // 设置页不一定占满窗口，响应式断点应跟随面板自身。
+  assert.match(sheet, /\.dscc-panel\s*\{[^}]*container-type:\s*inline-size/);
+  assert.match(sheet, /\.dscc-filters-row\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) minmax\(.+?\) auto/);
+  assert.match(sheet, /\.dscc-filters-grid\[hidden\]\s*\{\s*display:\s*none/);
+  assert.match(sheet, /\.dscc-field\s*\{[^}]*min-width:\s*0[^}]*flex-direction:\s*column/);
+  assert.match(sheet, /\.dscc-field-label\s*\{[^}]*white-space:\s*nowrap/);
+  assert.doesNotMatch(sheet, /text-align-last:\s*justify/, "短标签保持自然字距");
+  const narrow = sheet.slice(sheet.indexOf("@container (max-width: 620px)"));
+  assert.match(narrow, /\.dscc-filters-search\s*\{\s*grid-column:\s*1 \/ -1/);
+  assert.match(narrow, /\.dscc-filters-grid\s*\{[^}]*repeat\(2, minmax\(0, 1fr\)\)/);
+  assert.match(narrow, /\.dscc-row\s*\{[^}]*grid-template-areas:\s*"check main side" "check time side"/);
 
   // 【按钮不许竖排】中文可在任意字符断行，被压到 min-content 就会竖排。
   // 现在按钮在网格的 [auto] 列里，宽度由内容决定，天然不会被压扁；
@@ -1585,5 +1530,164 @@ test("CLEAN-02 列表渲染：置顶行显示置顶徽标且复选框与行删�
   })(tree);
   assert.ok(checkbox, '必须找到置顶行的复选框');
   assert.equal(checkbox.props.disabled, true, '置顶行复选框必须禁用');
+  app.applyCleanups();
+});
+
+test("CLEAN-01 快捷预设 UI：点击胶囊发送 preset 参数且不自动勾选，切换预设清空已有勾选", async () => {
+  const urls = [];
+  const fetchImpl = async (url) => {
+    urls.push(String(url));
+    return {
+      status: 200,
+      json: async () => ({
+        ok: true,
+        value: {
+          total: 2, page: { page: 1, pageSize: 50, pages: 1 },
+          items: [
+            { sessionId: 's-a', title: 'A', titleState: 'ready', running: false, blank: false, archived: false, pinned: false, classification: 'main', deletable: true, blockedReason: null },
+            { sessionId: 's-b', title: 'B', titleState: 'ready', running: false, blank: false, archived: false, pinned: false, classification: 'main', deletable: true, blockedReason: null },
+          ],
+          projects: [],
+        },
+      }),
+    };
+  };
+  const app = boot({ fetchImpl });
+  const entry = app.byName.get('settings.section');
+  const paint = () => { app.beginRender(); return app.render(app.React.createElement(entry.component, { variant: 'section' })); };
+  paint(); app.flushEffects();
+  await new Promise((r) => setTimeout(r, 10));
+  let tree = paint();
+
+  // 先手动勾一行，再点「空会话」快捷胶囊
+  let firstBox = null;
+  (function walk(n) {
+    if (!n || typeof n !== 'object' || Array.isArray(n)) return;
+    if (!firstBox && n.props?.className === 'dscc-row-check') firstBox = n;
+    for (const c of n.children ?? []) walk(c);
+  })(tree);
+  firstBox.props.onChange({ target: { checked: true } });
+  tree = paint();
+
+  const findChip = (root, key) => findAllPreset(root, key);
+  function findAllPreset(n, key) {
+    if (!n || typeof n !== 'object') return null;
+    if (Array.isArray(n)) { for (const c of n) { const r = findAllPreset(c, key); if (r) return r; } return null; }
+    if (n.props?.['data-preset-key'] === key) return n;
+    for (const c of n.children ?? []) { const r = findAllPreset(c, key); if (r) return r; }
+    return null;
+  }
+  const blankChip = findChip(tree, 'blank');
+  assert.ok(blankChip, '必须渲染空会话快捷胶囊');
+  blankChip.props.onClick();
+  tree = paint(); app.flushEffects();
+  await new Promise((r) => setTimeout(r, 10));
+  tree = paint();
+  assert.match(urls[urls.length - 1], /preset=blank/, '请求 URL 必须携带 preset=blank');
+  assert.equal(blankChip.props['aria-pressed'] === true || findChip(tree, 'blank').props['aria-pressed'] === true, true);
+  // 切换预设后勾选必须被清空（页面上没有任何已勾选 checkbox）
+  let anyChecked = false;
+  (function walk2(n) {
+    if (!n || typeof n !== 'object' || Array.isArray(n)) return;
+    if (n.props?.className === 'dscc-row-check' && n.props.checked === true) anyChecked = true;
+    for (const c of n.children ?? []) walk2(c);
+  })(tree);
+  assert.equal(anyChecked, false, '切换预设绝不带入旧勾选，也不自动勾选新候选');
+
+  // 「当前项目已归档」在未选项目时点击：不发新请求、显示提示
+  const beforeCount = urls.length;
+  const projChip = findChip(tree, 'project-archived');
+  projChip.props.onClick();
+  tree = paint(); app.flushEffects();
+  await new Promise((r) => setTimeout(r, 10));
+  tree = paint();
+  assert.match(collectText(tree).join(' '), /先.*选择一个具体项目|选择.*项目/);
+  assert.equal(urls.length, beforeCount, "缺少项目时不得重新请求列表");
+
+  async function selectView(key) {
+    findChip(tree, key).props.onClick();
+    paint();
+    app.flushEffects();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    tree = paint();
+    assert.equal(findChip(tree, key).props["aria-pressed"], true);
+    return new URL(urls.at(-1), "http://local").searchParams;
+  }
+  const archived = await selectView("archived-30d");
+  assert.equal(archived.get("archived"), "only");
+  assert.equal(archived.get("blank"), "hide", "不能继承空会话预设");
+  const idle = await selectView("idle-90d");
+  assert.equal(idle.get("archived"), "show", "不能继承仅已归档");
+  assert.equal(idle.get("running"), "false");
+  const all = await selectView("");
+  assert.equal(all.has("running"), false);
+  assert.equal(all.has("preset"), false);
+  assert.equal(all.get("blank"), "hide");
+  app.applyCleanups();
+});
+
+test("折叠筛选、全选与刷新时的行保护", async () => {
+  let refreshed = false;
+  const app = boot({
+    fetchImpl: async () => ({
+      status: 200,
+      json: async () => ({
+        ok: true,
+        value: {
+          total: 3, page: { page: 1, pageSize: 50, pages: 1 }, projects: [],
+          items: [
+            { sessionId: "a", title: "A", deletable: true },
+            { sessionId: "b", title: "B", deletable: !refreshed, pinned: refreshed, archived: true },
+            { sessionId: "c", title: "C", deletable: false, running: true, archived: true },
+          ],
+        },
+      }),
+    }),
+  });
+  const render = () => {
+    app.beginRender();
+    const root = app.render(app.React.createElement(app.byName.get(SECTION_SLOT).component, {}));
+    app.flushEffects();
+    const nodes = [];
+    function walk(node) {
+      if (!node || typeof node !== "object") return;
+      nodes.push(node);
+      for (const child of node.children ?? []) walk(child);
+    }
+    walk(root);
+    return (cls) => nodes.filter((node) => node.props?.className?.split(" ").includes(cls));
+  };
+  render();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  let find = render();
+  assert.equal(find("dscc-filters-grid")[0].props.hidden, true);
+  find("dscc-filter-toggle")[0].props.onClick();
+  find = render();
+  assert.equal(find("dscc-filter-toggle")[0].props["aria-expanded"], true);
+  assert.equal(find("dscc-filters-grid")[0].props.hidden, false);
+  assert.equal(find("dscc-filters-grid")[0].children.length, 5);
+  assert.equal(find("dscc-badge-running").length, 1, "归档状态不能遮住运行保护");
+  find("dscc-row-check")[0].props.onChange({ target: { checked: true } });
+  find = render();
+  assert.equal(find("dscc-select-page")[0].props["aria-checked"], "mixed");
+  find("dscc-select-page")[0].props.onClick();
+  find = render();
+  assert.deepEqual(find("dscc-row-check").map(({ props }) => props.checked), [true, true, false]);
+  assert.equal(find("dscc-select-page")[0].props["aria-checked"], "true");
+
+  refreshed = true;
+  find("dscc-refresh")[0].props.onClick();
+  render();
+  find = render();
+  assert.ok(find("dscc-row-actions").every(({ props }) => props.disabled));
+  assert.equal(find("dscc-btn-danger")[0].props.disabled, true);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  find = render();
+  assert.equal(find("dscc-badge-pinned").length, 1, "归档状态不能遮住置顶保护");
+  assert.deepEqual(find("dscc-row-check").map(({ props }) => props.checked), [true, false, false]);
+  assert.equal(find("dscc-row-check")[1].props.disabled, true);
+  assert.match(collectText(find("dscc-btn-danger")).join(""), /1/);
+  find("dscc-select-page")[0].props.onClick();
+  assert.equal(render()("dscc-btn-danger").length, 0);
   app.applyCleanups();
 });
