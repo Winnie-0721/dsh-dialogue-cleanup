@@ -1677,21 +1677,33 @@ window.__ModuleLoader__.load({
        */
       useModalLayer(dialogRef, state !== null, () => setDialog(null), state?.busy !== true);
 
-      // CLEAN-03：打开确认框时拉取级联预览（弹窗数据只在 state 未带 preview 且非结果/错误态时拉一次）
+      // CLEAN-03：打开确认框时拉取级联预览。
+      // 注意：useEffect 依赖里绝不能放会被本 effect 内 setDialog 改写的 preview 状态位
+      // （否则 loading 状态把 deps 翻转 → React 先执行上一轮 cleanup 把请求取消 → 永远卡在 loading）。
+      const [previewRetryTick, setPreviewRetryTick] = React.useState(0);
+      const previewReqBox = React.useState(() => ({ key: null, tick: -1 }))[0];
       const previewIdsKey = state && state.result === null && state.error === null
         ? (Array.isArray(state.bulkIds) && state.bulkIds.length > 0 ? state.bulkIds : [state.sessionId]).join(",")
         : "";
       React.useEffect(() => {
-        if (!previewIdsKey || state === null || state.preview !== undefined || state.busy === true) return;
+        if (!previewIdsKey || state === null || state.busy === true) return;
+        if (previewReqBox.key === previewIdsKey && previewReqBox.tick === previewRetryTick) return;
+        previewReqBox.key = previewIdsKey;
+        previewReqBox.tick = previewRetryTick;
+
         let cancelled = false;
         const ids = previewIdsKey.split(",");
-        setDialog({ ...state, preview: { status: "loading", value: null, error: null } });
+        // 用当前模块最新 dialog 合并，避免覆盖可能刚更新的字段
+        const base = dialog && typeof dialog === "object" ? dialog : state;
+        setDialog({ ...base, preview: { status: "loading", value: null, error: null } });
         requestPreview(ids).then((res) => {
           if (cancelled) return;
-          const cur = dialog; // 模块级 setDialog 只接受对象值，不支持函数 updater
+          const cur = dialog;
           if (!cur || cur.result !== null || cur.error !== null || cur.busy === true) return;
           const curKey = (Array.isArray(cur.bulkIds) && cur.bulkIds.length > 0 ? cur.bulkIds : [cur.sessionId]).join(",");
           if (curKey !== previewIdsKey) return; // 已切换到别的弹窗
+          // 重试期间若用户又点了重试，丢弃旧结果（previewReqBox.tick 已变）
+          if (previewReqBox.tick !== previewRetryTick) return;
           setDialog({
             ...cur,
             preview: res.ok
@@ -1700,7 +1712,7 @@ window.__ModuleLoader__.load({
           });
         });
         return () => { cancelled = true; };
-      }, [previewIdsKey, state?.preview === undefined]);
+      }, [previewIdsKey, previewRetryTick]);
 
       // Esc 与焦点陷阱由 useModalLayer 负责（见上方说明）：
       // busy 时不允许关闭，删除进行中界面不会被 Esc 关掉。
@@ -1934,7 +1946,10 @@ window.__ModuleLoader__.load({
                       type: "button",
                       className: "dscc-btn dscc-btn-small",
                       disabled: state.busy === true,
-                      onClick: () => setDialog({ ...state, preview: undefined }),
+                      onClick: () => {
+                        setDialog({ ...(dialog ?? state), preview: { status: "loading", value: null, error: null } });
+                        setPreviewRetryTick((n) => n + 1);
+                      },
                     },
                     t("preview.retry"),
                   ),

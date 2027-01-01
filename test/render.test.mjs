@@ -93,6 +93,8 @@ function makeReact() {
    * 面板就永远停在 loading 态，任何「列表渲染成什么样」的断言都无从谈起。
    * deps 按「实例路径 + hook 序号」记录，浅比较相同就跳过（对齐 React 语义）。
    */
+  // 对齐真实 React：依赖变化重跑前先执行上一轮存活 cleanup；effectCleanups 只保留当前存活的 cleanup 供卸载使用
+  const effectCleanupByKey = new Map();
   function flushEffects() {
     const ran = [];
     for (const effect of effects) {
@@ -105,9 +107,19 @@ function makeReact() {
         effect.deps.length === prev.length &&
         effect.deps.every((d, i) => Object.is(d, prev[i]));
       if (same) continue;
+      if (effectCleanupByKey.has(key)) {
+        const prevCleanup = effectCleanupByKey.get(key);
+        const idx = effectCleanups.indexOf(prevCleanup);
+        if (idx >= 0) effectCleanups.splice(idx, 1);
+        effectCleanupByKey.delete(key);
+        if (typeof prevCleanup === "function") prevCleanup();
+      }
       depStore.set(key, Array.isArray(effect.deps) ? effect.deps.slice() : undefined);
       const cleanup = effect.fn();
-      if (typeof cleanup === "function") effectCleanups.push(cleanup);
+      if (typeof cleanup === "function") {
+        effectCleanups.push(cleanup);
+        effectCleanupByKey.set(key, cleanup);
+      }
       ran.push(effect);
     }
     return ran;
@@ -1689,5 +1701,104 @@ test("折叠筛选、全选与刷新时的行保护", async () => {
   assert.match(collectText(find("dscc-btn-danger")).join(""), /1/);
   find("dscc-select-page")[0].props.onClick();
   assert.equal(render()("dscc-btn-danger").length, 0);
+  app.applyCleanups();
+});
+
+test("级联预览：后端延迟 50ms 返回也必须收敛到预览结果，不得被 effect cleanup 自取消卡在 loading", async () => {
+  const app = boot({
+    fetchImpl: async (url) => {
+      const u = String(url);
+      if (u.endsWith("/preview")) {
+        await new Promise((r) => setTimeout(r, 50));
+        return {
+          status: 200,
+          json: async () => ({
+            ok: true,
+            value: {
+              roots: ['session-abc'], rootCount: 1, descendantCount: 1, totalCount: 2,
+              expectedDeletedIds: ['session-abc', 'child-1'],
+              descendants: [{ sessionId: 'child-1', viaRoot: 'session-abc', origin: 'subagent', pinned: false }],
+              pinnedDescendants: [], nonCascadeChildren: [], skipped: [], pinnedKnown: true, nonAtomic: true,
+            },
+          }),
+        };
+      }
+      return { status: 200, json: async () => ({ ok: true, value: { items: [], total: 0, page: { page: 1, pageSize: 50, pages: 1 } } }) };
+    },
+  });
+  const entry = app.byName.get(OVERLAY_SLOT);
+  const paint = () => { app.beginRender(); return app.render(app.React.createElement(entry.component, {})); };
+
+  app.triggerDelete('session-abc', '延迟预览会话');
+  paint(); app.flushEffects();
+  // 模拟 React 外部 store 订阅：在请求尚未返回的 50ms 窗口内发生重渲染（setDialog loading 触发）
+  paint(); app.flushEffects();
+  await new Promise((r) => setTimeout(r, 120));
+  app.flushEffects(); // 把模块订阅触发的 bump 排入的 effect 执行完
+  let tree = paint(); app.flushEffects();
+
+  const bodyText = collectText(tree).join(' ');
+  assert.doesNotMatch(bodyText, /正在核对级联影响/, `预览结果回来后绝不能仍卡在 loading，实际：${bodyText}`);
+  assert.match(bodyText, /预计删除 2 条/, '必须展示真实的级联预览结果');
+  const okBtn = (function findDanger(n) {
+    if (!n || typeof n !== 'object') return null;
+    if (n.props?.className === 'dscc-btn dscc-btn-danger') return n;
+    for (const c of n.children ?? []) { const r = findDanger(c); if (r) return r; }
+    return null;
+  })(tree);
+  assert.equal(okBtn.props.disabled, false, '预览就绪后确认按钮必须可用');
+  app.applyCleanups();
+});
+
+
+test("级联预览：预览失败后点「重试预览」按钮能重新请求并恢复确认", async () => {
+  let previewCalls = 0;
+  const app = boot({
+    fetchImpl: async (url) => {
+      const u = String(url);
+      if (u.endsWith("/preview")) {
+        previewCalls++;
+        await new Promise((r) => setTimeout(r, 15));
+        if (previewCalls === 1) return { status: 500, json: async () => ({ ok: false, error: { code: 'internal', message: 'temp down' } }) };
+        return {
+          status: 200,
+          json: async () => ({
+            ok: true,
+            value: {
+              roots: ['session-abc'], rootCount: 1, descendantCount: 0, totalCount: 1,
+              expectedDeletedIds: ['session-abc'], descendants: [], pinnedDescendants: [],
+              nonCascadeChildren: [], skipped: [], pinnedKnown: true, nonAtomic: true,
+            },
+          }),
+        };
+      }
+      return { status: 200, json: async () => ({ ok: true, value: { items: [], total: 0, page: { page: 1, pageSize: 50, pages: 1 } } }) };
+    },
+  });
+  const entry = app.byName.get(OVERLAY_SLOT);
+  const paint = () => { app.beginRender(); return app.render(app.React.createElement(entry.component, {})); };
+  app.triggerDelete('session-abc', '重试测试');
+  paint(); app.flushEffects();
+  paint(); app.flushEffects();
+  await new Promise((r) => setTimeout(r, 40));
+  app.flushEffects();
+  let tree = paint(); app.flushEffects();
+  assert.ok(collectText(tree).join(' ').includes('重试预览') || previewCalls >= 1, '首次失败应显示重试入口或已发起请求');
+  const retryBtn = (function findRetry(n) {
+    if (!n || typeof n !== 'object') return null;
+    if (n.type === 'button' && n.props?.className?.includes('dscc-btn-small') && /重|核|Retry/i.test(collectText(n).join(''))) return n;
+    for (const c of n.children ?? []) { const r = findRetry(c); if (r) return r; }
+    return null;
+  })(tree);
+  assert.ok(retryBtn, '必须找到重试预览按钮');
+  retryBtn.props.onClick();
+  paint(); app.flushEffects();
+  paint(); app.flushEffects();
+  await new Promise((r) => setTimeout(r, 40));
+  app.flushEffects();
+  tree = paint(); app.flushEffects();
+  const txt = collectText(tree).join(' ');
+  assert.match(txt, /预计删除 1 条/, '重试成功后必须显示真实预览结果');
+  assert.doesNotMatch(txt, /正在核对级联影响/, '重试成功后不得卡在 loading');
   app.applyCleanups();
 });

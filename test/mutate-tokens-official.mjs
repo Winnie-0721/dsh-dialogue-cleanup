@@ -151,6 +151,7 @@ const MUTANTS = [
   ["UI1 筛选开关失效", ["hidden: !expanded", "hidden: true"]],
   ["UI2 刷新期间允许批量删除旧结果", ["dscc-btn-small dscc-btn-danger\", disabled: busy", "dscc-btn-small dscc-btn-danger\", disabled: false"]],
   ["PR5 当前项目已归档未选项目时不强制要求项目", ["projectRequired: true, excludeIneligible: true", "projectRequired: false, excludeIneligible: true"], "presets"],
+  ["PV-CANCEL 预览 effect 依赖混入 preview 状态位导致自取消卡 loading", ["}, [previewIdsKey, previewRetryTick]);", "}, [previewIdsKey, previewRetryTick, state?.preview === undefined]);"], "client"],
 ];
 
 async function runSuite(cwd, tests) {
