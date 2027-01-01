@@ -18,7 +18,7 @@
 |---|---|---|
 | [../README.zh.md](../README.zh.md) / [../README.md](../README.md) | 功能、架构、HTTP 契约、配置项、已知限制、开发与验证命令 | 使用与二次开发的首选入口 |
 | [RELEASING.md](RELEASING.md) | 版本号与升档规则、本地门禁、GitHub Actions 打包与 npm OIDC 暂存发布、补发与故障排查 | 发版、补跑 CI、排查发布失败 |
-| [../CHANGELOG.md](../CHANGELOG.md) | 近期版本变更记录（含当前 `Unreleased` 段） | 查看当前开发进度与最近发版改动 |
+| [../CHANGELOG.md](../CHANGELOG.md) | 近期版本变更记录（未发版段以 `Unreleased` 暂记） | 查看当前开发进度与最近发版改动 |
 
 ## 插件市场详情页文档
 

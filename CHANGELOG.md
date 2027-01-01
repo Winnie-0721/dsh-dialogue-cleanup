@@ -2,7 +2,7 @@
 
 > 更早版本变更记录见 [docs/archive/CHANGELOG-historical.md](docs/archive/CHANGELOG-historical.md)（归档总索引：[docs/archive/README.md](docs/archive/README.md)）或 GitHub Releases。
 
-## Unreleased
+## 2.0.0
 
 ### 安全与数据正确性（SAFE-01/02、TEST-01、置顶保护、级联预览）
 
