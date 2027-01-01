@@ -289,3 +289,58 @@ test("宿主只有 sessionQuery 时仍能列出会话，能力探测与列表行
   assert.equal(service.capabilities().listSessions, true);
   assert.equal((await service.listSessions()).ok, true);
 });
+
+test("SAFE-01：批内快照过期后重新探测，刚变 running 的会话被拒绝", async () => {
+  let running = false;
+  let listCalls = 0;
+  const deleted = [];
+  const services = {
+    sessionController: { list: async () => { listCalls += 1; return { items: [{ sessionId: "late", running }] }; } },
+    workspaceRegistry: { deleteSession: async (id) => { deleted.push(id); return [id]; } },
+  };
+  const ctx = { logger: { warn() {}, debug() {} }, get: (k) => services[k] };
+  const svc = createService(ctx, resolveConfig({ audit: false, requireIdleSession: true, runningProbeTtlMs: 1000 }), { record: async () => ({ ok: true, path: null }) });
+  const snap = await svc.freshRunningSnapshotForBatch();
+  snap.fetchedAt = Date.now() - 5000; // 模拟批内已过 5 秒，超出 2s 保鲜期
+  running = true;
+  const r = await svc.deleteSession("late", { kind: "test" }, { runningSnapshot: snap });
+  assert.equal(r.ok, false);
+  assert.equal(r.error.code, "refused");
+  assert.ok(listCalls >= 2, "快照过期必须重新探测");
+  assert.deepEqual(deleted, []);
+});
+
+test("SAFE-01：运行态状态不可知（sessionController 不可用且 agents 读取失败）时保守拒绝", async () => {
+  const deleted = [];
+  const ctx = {
+    logger: { warn() {}, debug() {} },
+    get(k) {
+      if (k === "workspaceRegistry") return { deleteSession: async (id) => { deleted.push(id); return [id]; } };
+      if (k === "agents") return { get() { throw new Error("agents unavailable"); } };
+      return undefined;
+    },
+  };
+  const auditRec = [];
+  const svc = createService(ctx, resolveConfig({ audit: true, requireIdleSession: true }), { record: async (e) => { auditRec.push(e); return { ok: true, path: null }; } });
+  const r = await svc.deleteSession("s-unknown", { kind: "test" });
+  assert.equal(r.ok, false);
+  assert.equal(r.error.code, "probe-unavailable");
+  assert.match(r.error.message, /无法确认会话运行状态/);
+  assert.deepEqual(deleted, []);
+  assert.equal(auditRec[0].phase, "refused-unknown");
+});
+
+test("SAFE-01：requireIdleSession:false 时即使运行态不可知也交由官方协议释放，不在本地拒绝", async () => {
+  const deleted = [];
+  const ctx = {
+    logger: { warn() {}, debug() {} },
+    get(k) {
+      if (k === "workspaceRegistry") return { deleteSession: async (id) => { deleted.push(id); return [id]; } };
+      return undefined;
+    },
+  };
+  const svc = createService(ctx, resolveConfig({ audit: false, requireIdleSession: false }), { record: async () => ({ ok: true, path: null }) });
+  const r = await svc.deleteSession("s-unknown", { kind: "test" });
+  assert.equal(r.ok, true);
+  assert.deepEqual(deleted, ["s-unknown"]);
+});

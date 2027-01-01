@@ -16,6 +16,7 @@ const targets = {
   batch: ["lib/batch.js", ["batch-semantics"]],
   list: ["lib/session-list.js", ["contract", "perf-regression"]],
   artifacts: ["lib/artifacts.js", ["artifacts", "fault-injection", "transaction-boundary", "regression-audit-round2"]],
+  audit: ["lib/audit.js", ["audit"]],
 };
 
 const MUTANTS = [
@@ -127,6 +128,12 @@ const MUTANTS = [
   ["N9 严格模式错误复用批前快照", ["    const reuseBatch = probeTtl > 0 && options.runningSnapshot !== undefined;", "    const reuseBatch = options.runningSnapshot !== undefined;"], "service"],
   ["N10 单条删除跳过新鲜运行态探测", ["const snapshot = reuseBatch ? options.runningSnapshot : await freshRunningSnapshot();", "const snapshot = options.runningSnapshot ?? { available: true, byId: new Map() };"], "service"],
   ["N11 批量忽略投影缓存清理失败", ['if (row.outcome === "deleted" && cache.degradations.length > 0) {', 'if (false) {'], "batch"],
+
+  // ── SAFE-01 / SAFE-02 新增防线：必须能被对应测试杀掉 ──
+  ["S-AGE 批内过期快照不重新探测", ["!isSnapshotFresh(snapshot, BATCH_SNAPSHOT_MAX_AGE_MS)", "false"], "service"],
+  ["S-UNK 运行态不可知时仍然放行删除", ["(probe.running || probe.unknown === true)", "probe.running"], "service"],
+  ["S-LINK 审计跳过符号链接/真实路径检查", ["if (unsafe) throw new Error(unsafe);", "void unsafe;"], "audit"],
+  ["S-SYM 审计允许写入符号链接目标文件", ["if (st.isSymbolicLink()) return \"auditPath must not be a symbolic link or junction\";", "if (false) return \"auditPath must not be a symbolic link or junction\";"], "audit"],
 ];
 
 async function runSuite(cwd, tests) {

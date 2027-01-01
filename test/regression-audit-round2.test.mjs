@@ -195,7 +195,11 @@ test("权限与重试收口：peer 缺失或未知一律 403；cleanup-unavailab
   const routes = new Map();
   const ctx = {
     logger: { warn() {}, debug() {} },
-    get: (k) => k === "workspaceRegistry" ? { deleteSession: async () => { const e = new Error("origin"); e.name = "WorkspaceSessionDeleteOriginError"; throw e; } } : undefined,
+    get: (k) => k === "workspaceRegistry"
+      ? { deleteSession: async () => { const e = new Error("origin"); e.name = "WorkspaceSessionDeleteOriginError"; throw e; } }
+      : k === "sessionController"
+        ? { list: async () => ({ items: [{ sessionId: "child-1", running: false, blank: false }] }) }
+        : undefined,
     webServer: { register(r) { routes.set(r.path, r.handler); return () => {}; } },
     effect: (cb) => cb(),
   };

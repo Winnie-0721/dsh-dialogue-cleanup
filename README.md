@@ -235,7 +235,7 @@ with `client-modules: object schema has no dict`. All fields are plain (non-vola
 | `titleFetchConcurrency` | `8` | shard concurrency when folding titles |
 | `titleLimit` | `100` | read budget per page for uncached/stale titles; already-cached titles are still filled at zero IO (`0` skips disk reads while cached titles still show) |
 | `titleSearchLimit` | `40` | separate title-read budget for keyword search (independent of `titleLimit`); uncached rows beyond it are reported in `titles.truncated` and shown in the footer |
-| `runningProbeTtlMs` | `1000` | Legacy setting. Positive values share a fresh snapshot within each batch. `0` probes each item. Single deletes always probe fresh state. Lists only share in-flight reads. |
+| `runningProbeTtlMs` | `1000` | Legacy setting. Positive values share a batch snapshot for at most 2 seconds (re-probed once stale). `0` probes each item. Single deletes always probe fresh state. |
 
 ## Honest limitations
 
@@ -246,7 +246,7 @@ They are reported truthfully rather than papered over:
 - **Default running-session guard.** `requireIdleSession` defaults to `true`. When turned off, the official `workspace/session-stop` flow stops agents, schedule tasks and jobs. Cross-process write locks are reserved by the official `sessionPersistence.reserveDeletion`; if another process (e.g. another CLI) holds the lock, `SessionAlreadyOwnedError` is thrown before any state changes.
 - **Persistence backend support.** Backends that report `capabilities().delete === false` (such as SQLite with shared history segments) are refused with `unsupported-backend` (409) rather than reporting a false success.
 - **Projection-cache cleanup guards.** In domain-table mode, `deleteMany` removes confirmed `deletedIds` plus only those alternate `session-` spellings that exist in the table and are not persisted sessions. In file-fallback mode, alternate spellings are skipped when the session corpus cannot be read. Symlinks and out-of-root real paths are never deleted.
-- **Fresh running probes for deletion.** Deletion never trusts a stale TTL running-state cache: single deletes probe fresh state and a batch reuses one freshly fetched snapshot (`runningProbeTtlMs: 0` re-probes every item).
+- **Fresh running probes for deletion.** Single deletes probe fresh state. A batch snapshot is reused for at most 2 seconds before being re-fetched (`runningProbeTtlMs: 0` re-probes every item). With `requireIdleSession` enabled, if running state is unknown (`sessionController.list` and `agents.get` both unavailable), deletion refuses with `probe-unavailable` (retryable batch failure) rather than assuming idle. Audit writes verify ancestor `realpath` containment and reject symlinks (preventing `DSH_HOME` escape via junctions), and serialize size-check + rotation + append on one queue.
 - **The screenshots are real render output, not a live-GUI photograph.** They come from the actual
   component tree + actual CSS, rasterised headless; the theme tokens are pinned to a light theme and
   the row data is a demo fixture. What the panel looks like inside a running GUI with the real theme
@@ -260,6 +260,9 @@ npm ci --no-audit --no-fund
 
 # Full gate: node --check + migration/contract/render/release regression suites
 node scripts/run-tests.mjs
+
+# Official deletion-protocol isolated verification (temp npm deps + temp DSH_HOME)
+npm run verify:official:ci
 
 # Release gate only (no version change, no packing, no publishing)
 pwsh -File scripts/release.ps1 -LocalOnly

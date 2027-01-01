@@ -215,7 +215,7 @@ DSH 0.3 的 `dsh-client-modules` 每次激活都会按 Schemastery 节点（`typ
 | `titleFetchConcurrency` | `8` | 折叠标题时的分片并发 |
 | `titleLimit` | `100` | 每页为未命中/过期行读盘取标题的预算；已缓存标题仍零 IO 填入（`0` 只停新读取，缓存标题照常显示） |
 | `titleSearchLimit` | `40` | 搜索时**单独**的标题读盘预算（与 `titleLimit` 独立，不受 `titleLimit: 0` 关闭影响）；预算外未缓存行如实计入 `titles.truncated` 并显示在底部统计里 |
-| `runningProbeTtlMs` | `1000` | 保留旧配置名。正值让整批共享批前快照，`0` 让每条删除前重新探测。单条删除总是重查。列表只合并正在进行的读取。 |
+| `runningProbeTtlMs` | `1000` | 保留旧配置名。正值让整批共享批前快照（最多复用 2 秒，超时自动重探），`0` 让每条删除前重新探测。单条删除总是重查。列表只合并正在进行的读取。 |
 | `auditMaxBytes` | `4194304` | 审计文件轮转阈值（4 MiB）。超过就把当前文件改名为 `.1`，旧的依次后推；`0` = 不轮转 |
 | `auditRotateKeep` | `3` | 轮转保留的历史份数（不含当前文件）。超出该份数的最旧一份会被删除 |
 
@@ -223,8 +223,12 @@ DSH 0.3 的 `dsh-client-modules` 每次激活都会按 Schemastery 节点（`typ
 
 默认写到 `<DSH_HOME>/logs/dialogue-cleanup.jsonl`（`DSH_HOME` 通常是 `~/.dsh`），
 一行一条 JSONL。可用 `auditPath` 改位置，但路径会被规范化并**校验必须落在
-`<DSH_HOME>` 之内** —— 越界配置会被**拒绝写入并如实上报**（`audit.ok=false`），
-不会静默写去别处。
+`<DSH_HOME>` 之内**：除字符串前缀外，每次写入前还会对最近存在的祖先目录求 `realpath`
+解析符号链接 / Windows junction，并拒绝写入本身是符号链接的文件。越界或链接逃逸一律
+**拒绝写入并如实上报**（`audit.ok=false`），不会静默写去别处。
+
+**并发安全**：检查大小、轮转（改名）与追加写入在同一个进程内串行队列里依次执行，
+并发请求不会同时进入轮转去互相覆盖 `.1` 或丢掉归档。
 
 **保留策略**：当前文件超过 `auditMaxBytes`（默认 4 MiB）就整份改名为 `.1`，
 `.1→.2`、`.2→.3`，超出 `auditRotateKeep`（默认 3 份）的最旧一份删除。
@@ -247,7 +251,7 @@ DSH 0.3 的 `dsh-client-modules` 每次激活都会按 Schemastery 节点（`typ
 - **运行中会话的默认安全阀。** `requireIdleSession` 默认开启，运行中的会话先被拒；关掉后由官方 `workspace/session-stop` 负责停止代理、定时任务（`dsh-schedule`）与后台任务（`dsh-jobs`）。跨进程写锁由官方 `sessionPersistence.reserveDeletion` 预留；若其他进程（如另一 CLI）正持有写锁，官方会抛 `SessionAlreadyOwnedError` 并在任何状态改动前拒绝。
 - **持久化后端限制。** SQLite 等不支持删除的持久化后端（`capabilities().delete === false`）会返回 `unsupported-backend`（409）而非假成功。
 - **投影缓存补删的守卫。** 域表模式下 `deleteMany` 只删确认的 `deletedIds` 以及「域表中确实存在、且不属于其它持久化会话」的对偶 `session-` 拼写；回退文件模式下若会话语料不可读（守卫不可用），一律不碰对偶拼写。符号链接与越界真实路径一律不删。
-- **删除路径不吃陈旧运行态缓存。** 单条删除实时探测运行态，批量删除用批前刚取的快照；设 `runningProbeTtlMs: 0` 则每条都重新探测。
+- **删除路径不吃陈旧运行态缓存。** 单条删除实时探测运行态；批量删除共享批前快照但最多保鲜 2 秒，过期自动重探，设 `runningProbeTtlMs: 0` 则每条都重新探测。开启 `requireIdleSession` 时，若会话列表与 `agents` 状态均不可读（无法排除运行占用），插件保守返回 `probe-unavailable`（批量归类为可重试失败）而不是默认空闲放行。
 - **截图是真实渲染输出，不是在跑着的 GUI 里拍的照片。** 它们来自真实组件树 + 真实 CSS，
   无头栅格化；主题令牌固定为浅色，行数据是演示用的假会话。
   面板在真实主题下的样子，本仓库没有拍过。
@@ -263,6 +267,9 @@ node scripts/run-tests.mjs
 
 # 只跑发布门禁（不改版本、不打包、不发布）
 pwsh -File scripts/release.ps1 -LocalOnly
+
+# 官方删除协议隔离验收（在系统临时目录安装钉版本的官方包 + 临时 DSH_HOME，不碰真实会话）
+npm run verify:official:ci
 
 # 用真实组件树重新生成四张文档截图
 node scripts/render-shot.mjs

@@ -495,6 +495,12 @@ if ($regressionTests.Count -eq 0) { throw 'test/ 下没有任何 *.test.mjs —�
 if ($LASTEXITCODE -ne 0) { throw '回归测试未通过（node scripts/run-tests.mjs）' }
 Ok ("回归测试通过：" + $regressionTests.Count + " 套（" + (($regressionTests | ForEach-Object { $_.Name }) -join '、') + "）")
 
+# 真实官方协议隔离验收：在系统临时目录安装钉版本的官方 dsh-workspace / storage 包，
+# 用临时 DSH_HOME 验证级联、运行态释放、缓存降级与错误映射（绝不触碰真实会话）。
+& $node (Join-Path $root 'scripts/run-isolated-official.mjs')
+if ($LASTEXITCODE -ne 0) { throw '官方删除协议隔离验收未通过（scripts/run-isolated-official.mjs）' }
+Ok '官方删除协议隔离验收通过（真实 dsh-workspace，临时 DSH_HOME）'
+
 Push-Location $root
 try {
   if (-not $LocalOnly -and -not $CiPack) {

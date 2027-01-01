@@ -12,7 +12,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAudit, defaultAuditPath, resolveAuditPath, DEFAULT_MAX_BYTES, DEFAULT_ROTATE_KEEP } from "../lib/audit.js";
@@ -357,5 +357,86 @@ test("配置：容量键非法时 createAudit 退回默认并且不让删除事�
     const r = await audit.record({ action: "delete", sessionId: "s1", result: { ok: true } });
     assert.equal(r.ok, true);
     assert.equal(r.rotateError, undefined, "【反向断言】脏配置不得伪装成轮转降级");
+  });
+});
+
+test("SAFE-02：logs 父目录是指向外部的 junction/symlink 时拒绝写入，外部目录不产生文件", async () => {
+  await withHome(async ({ base }) => {
+    const outside = await mkdtemp(join(tmpdir(), "dscc-audit-outside-"));
+    try {
+      await symlink(outside, join(base, "logs"), process.platform === "win32" ? "junction" : "dir");
+      const audit = createAudit(resolveConfig({ audit: true }), { warn() {} });
+      const r = await audit.record({ sessionId: "s-escape", result: { ok: true } });
+      assert.equal(r.ok, false, "经由 junction 逃逸到 DSH_HOME 外的路径必须拒绝写入");
+      assert.match(r.error, /escapes DSH_HOME|real path/i);
+      assert.deepEqual(await readdir(outside), [], "外部目录绝不能被写入审计文件");
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+});
+
+test("SAFE-02：审计目标文件是指向 DSH_HOME 内部其它文件的符号链接时也拒绝写入（审计不借链接写别处）", async () => {
+  await withHome(async ({ home, base }) => {
+    await mkdir(join(base, "logs"), { recursive: true });
+    const target = join(home, "innocent.jsonl");
+    await writeFile(target, "innocent-content\n", "utf8");
+    const link = join(base, "logs", "dialogue-cleanup.jsonl");
+    await symlink(target, link, "file");
+    const audit = createAudit(resolveConfig({ audit: true }), { warn() {} });
+    const r = await audit.record({ sessionId: "s-inner-link", result: { ok: true } });
+    assert.equal(r.ok, false);
+    assert.match(r.error, /symbolic link|junction/i, "必须由符号链接守卫拒绝，而不是只靠越界检查兜底");
+    assert.equal(await readFile(target, "utf8"), "innocent-content\n", "链接指向的内部其它文件不得被写入或覆盖");
+  });
+});
+
+test("SAFE-02：审计目标文件本身是指向外部文件的符号链接时拒绝写入，外部目标不被追加", async () => {
+  await withHome(async ({ base }) => {
+    const outside = await mkdtemp(join(tmpdir(), "dscc-audit-outfile-"));
+    try {
+      const target = join(outside, "victim.txt");
+      await writeFile(target, "keep-me\n", "utf8");
+      await mkdir(join(base, "logs"), { recursive: true });
+      const link = join(base, "logs", "dialogue-cleanup.jsonl");
+      await symlink(target, link, "file");
+      const audit = createAudit(resolveConfig({ audit: true }), { warn() {} });
+      const r = await audit.record({ sessionId: "s-link", result: { ok: true } });
+      assert.equal(r.ok, false);
+      assert.match(r.error, /symbolic link|not a regular file/i);
+      assert.equal(await readFile(target, "utf8"), "keep-me\n");
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+});
+
+test("SAFE-02：并发多轮轮转由串行队列保护，每行 JSON 合法、无重复且保留窗口连续无空洞", async () => {
+  await withHome(async () => {
+    const audit = createAudit(resolveConfig({ audit: true, auditMaxBytes: 1500, auditRotateKeep: 10 }), { warn() {} });
+    const N = 400;
+    const receipts = await Promise.all(
+      Array.from({ length: N }, (_, i) =>
+        audit.record({ action: "delete", sessionId: `conc-${String(i).padStart(4, "0")}`, result: { ok: true, error: "x".repeat(60) } }),
+      ),
+    );
+    assert.equal(receipts.every((r) => r.ok === true), true, "并发写入全部应成功");
+    const dir = join(audit.path, "..");
+    const files = (await readdir(dir)).filter((f) => f.startsWith("dialogue-cleanup.jsonl")).sort();
+    const all = [];
+    for (const f of files) {
+      for (const line of (await readFile(join(dir, f), "utf8")).split("\n")) {
+        if (!line) continue;
+        const parsed = JSON.parse(line);
+        if (parsed.sessionId?.startsWith("conc-")) all.push(parsed.sessionId);
+      }
+    }
+    const uniq = new Set(all);
+    assert.equal(uniq.size, all.length, "串行轮转不得重复保留同一行");
+    const indices = [...uniq].map((s) => Number(s.slice(5))).sort((a, b) => a - b);
+    assert.equal(indices[indices.length - 1], N - 1, "最后一条记录必须在保留集合里");
+    for (let i = 1; i < indices.length; i++) {
+      assert.equal(indices[i] - indices[i - 1], 1, `保留窗口必须连续无空洞（断在 ${indices[i - 1]} → ${indices[i]}）`);
+    }
   });
 });

@@ -117,6 +117,26 @@ jobs:
           path: test-output.tap
           if-no-files-found: ignore
 
+  official-protocol:
+    name: 官方删除协议隔离验收（真实 dsh-workspace）
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 安装插件测试依赖
+        run: npm ci --no-audit --no-fund
+
+      - name: 在临时 DSH_HOME 下运行官方协议与插件删除验收
+        run: node scripts/run-isolated-official.mjs
+
   mutation:
     name: 变异测试（survived 必须为 0）
     # 变异测试逐项运行，只在 main 推送或手动触发时执行。

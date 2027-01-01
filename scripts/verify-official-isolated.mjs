@@ -1,16 +1,43 @@
 /**
- * 手动隔离验收脚本（不纳入 npm test 自动套件，因为需要本机安装版 DeepSeek Harness 包）：
- *   ELECTRON_RUN_AS_NODE=1 "<DSH Electron 或 node>" scripts/verify-official-isolated.mjs
- * 要求：DSH_INSTALL_DIR 指向安装包的 @deepseek-ai/dsh 目录（Electron 内置 Node 自带 ASAR 读取）。
- * 所有临时数据写入系统临时目录，退出前清理，绝不触碰真实 DSH_HOME 会话。
+ * 隔离验收脚本（不纳入 npm test 自动套件，需要官方 DSH 包，使用临时 DSH_HOME，绝不触碰真实会话）：
+ *   方式 A（CI / 普通 Node，包已装在指定目录或当前仓库 node_modules）：
+ *     node scripts/verify-official-isolated.mjs
+ *     或通过 DSCC_VERIFY_NODE_MODULES=<dir> 指定已 npm install 官方包的 node_modules 路径。
+ *   方式 B（本机已安装桌面版，直接读 app.asar 里的官方包）：
+ *     ELECTRON_RUN_AS_NODE=1 "<DSH Electron>" scripts/verify-official-isolated.mjs
+ *     环境变量 DSH_INSTALL_DIR 指向安装包的 @deepseek-ai/dsh 目录。
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const base = process.env.DSH_INSTALL_DIR ? path.resolve(process.env.DSH_INSTALL_DIR, '..', '..') : path.resolve('node_modules');
-const imp = (pkg) => import(pathToFileURL(path.join(base, pkg, 'lib', 'index.js')).href);
+const originalDshHome = process.env.DSH_HOME;
+const scopedNodeModules = process.env.DSCC_VERIFY_NODE_MODULES
+  ? path.resolve(process.env.DSCC_VERIFY_NODE_MODULES)
+  : null;
+const base = scopedNodeModules
+  ? scopedNodeModules
+  : process.env.DSH_INSTALL_DIR
+    ? path.resolve(process.env.DSH_INSTALL_DIR, '..', '..')
+    : path.resolve('node_modules');
+
+async function imp(pkg) {
+  // 1. 指定了 node_modules 根目录（或默认 cwd/node_modules）：按文件系统定位包目录并读 package.json 入口。
+  const pkgDir = path.join(base, pkg);
+  if (fs.existsSync(path.join(pkgDir, 'package.json'))) {
+    const pkgJson = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'));
+    const exp = pkgJson.exports?.['.'];
+    const rel = typeof exp === 'string' ? exp : (exp?.default ?? exp?.import ?? pkgJson.main ?? './lib/index.js');
+    return import(pathToFileURL(path.resolve(pkgDir, rel)).href);
+  }
+  // 2. 从仓库 node_modules 用 Node 包解析器解析（例如临时安装到仓库或测试工作区）。
+  if (!process.env.DSH_INSTALL_DIR || scopedNodeModules) {
+    const resolved = import.meta.resolve(pkg);
+    if (resolved.startsWith('file:')) return import(resolved);
+  }
+  throw new Error('cannot locate official package: ' + pkg + ' under ' + base);
+}
 
 const { Context } = await imp('@deepseek-ai/cordis');
 const storage = await imp('@deepseek-ai/dsh-storage');
@@ -156,7 +183,7 @@ const ok = (name, cond, detail = '') => {
   console.log((cond ? 'PASS' : 'FAIL') + '  ' + name + (detail ? ' :: ' + detail : ''));
 };
 
-async function setup({ deleteCapable = true, lockIds = new Set() } = {}) {
+async function setup({ deleteCapable = true, lockIds = new Set(), runningIds = new Set(), cacheDeleteError = null, extraConfig = {} } = {}) {
   const ctx = new Context();
   const stored = new Map();
   const live = new Map();
@@ -176,21 +203,28 @@ async function setup({ deleteCapable = true, lockIds = new Set() } = {}) {
   await ctx.plugin(storageDomain, { backend: 'json' });
   await ctx.plugin(wsMod.WorkspaceRegistry, { deleteReleaseTimeoutMs: 300 });
 
+  const officialDeleteCalls = [];
+  const registryObj = ctx.get('workspaceRegistry');
+  const origDelete = registryObj.deleteSession.bind(registryObj);
+  registryObj.deleteSession = async (id) => { officialDeleteCalls.push(id); return origDelete(id); };
   const pluginCtx = {
     logger: { warn() {}, debug() {} },
     get(name) {
-      if (name === 'workspaceRegistry') return ctx.get('workspaceRegistry');
-      if (name === 'sessionController') return { list: async () => ({ items: [...live.values()].map((s) => ({ sessionId: s.id, running: false, blank: false })) }) };
+      if (name === 'workspaceRegistry') return registryObj;
+      if (name === 'sessionController') return { list: async () => ({ items: [...live.values()].map((s) => ({ sessionId: s.id, running: runningIds.has(s.id), blank: false })) }) };
       if (name === 'sessionQuery') return { listSessions: async () => [...stored.values()].map((h) => ({ header: h })) };
+      if (name === 'storageDomain' && cacheDeleteError !== null) {
+        return { get: () => ({ table: () => ({ async deleteMany() { throw cacheDeleteError; } }) }) };
+      }
       return undefined;
     },
   };
-  const service = createService(pluginCtx, resolveConfig({ audit: false }), { record: async () => ({ ok: true, path: null }) });
+  const service = createService(pluginCtx, resolveConfig({ audit: false, removeProjectionCache: true, ...extraConfig }), { record: async () => ({ ok: true, path: null }) });
   const seed = (id, opts = {}) => {
     const header = { id, createdAt: Date.now(), ...opts };
     stored.set(id, header); live.set(id, { id, header });
   };
-  return { service, stored, live, seed, registry: ctx.get('workspaceRegistry') };
+  return { service, stored, live, seed, runningIds, officialDeleteCalls, registry: registryObj };
 }
 
 try {
@@ -234,8 +268,44 @@ try {
     const r = await s.service.deleteSession('missing-1');
     ok('插件把真实 UnknownSessionError 映射为幂等 noop（不报错）', r.ok === true && r.value.nothingDeleted === true, JSON.stringify(r.value?.nothingDeleted));
   }
+
+  // 6. Running session: local safety valve refuses without touching official delete; disabled valve delegates to official stop+delete
+  {
+    const s = await setup({ runningIds: new Set(['run-a']), extraConfig: { requireIdleSession: true } });
+    s.seed('run-a');
+    const r1 = await s.service.deleteSession('run-a');
+    ok('SAFE-01 宿主级：运行中会话被插件安全阀拒绝，官方 deleteSession 调用 0 次',
+      r1.ok === false && r1.error.code === 'refused' && s.officialDeleteCalls.length === 0 && s.stored.has('run-a'));
+
+    // 官方会话响应 workspace/session-stop：异步退出 running 并从 live 移除，随后走官方释放删除
+    const s2 = await setup({ extraConfig: { requireIdleSession: false } });
+    s2.seed('run-b');
+    s2.runningIds.add('run-b');
+    s2.registry.ctx.on('workspace/session-stop', async ({ sessionIds }) => {
+      await new Promise((res) => setTimeout(res, 40));
+      for (const id of sessionIds) { s2.runningIds.delete(id); s2.live.delete(id); }
+    });
+    const r2 = await s2.service.deleteSession('run-b');
+    ok('SAFE-01 宿主级：官方 release 协议在 session-stop 后停止运行中会话并删除成功（无超时误报）',
+      r2.ok === true && r2.value.deletedIds.includes('run-b') && !s2.stored.has('run-b') && s2.officialDeleteCalls.includes('run-b'), JSON.stringify(r2));
+  }
+
+  // 7. Projection cache cleanup failure -> honest degraded receipt (single + batch), never allComplete
+  {
+    const s = await setup({ cacheDeleteError: new Error('projcache store offline') });
+    s.seed('cache-1'); s.seed('cache-2');
+    const single = await s.service.deleteSession('cache-1');
+    ok('FIX-01 宿主级：投影缓存清理失败时单条删除标记 partial=true / complete=false 且会话确实已删',
+      single.ok === true && single.value.partial === true && single.value.complete === false && !s.stored.has('cache-1'), JSON.stringify(single.value?.degradations));
+    const { deleteBatch } = await import(new URL('../lib/batch.js', import.meta.url).href);
+    const batchRes = await deleteBatch(s.service, ['cache-2'], { kind: 'verify' });
+    ok('FIX-01 宿主级：批量投影缓存失败时 allComplete=false / degraded=1 / retry 不含已删会话',
+      batchRes.allComplete === false && batchRes.complete === 0 && batchRes.degraded === 1 && batchRes.retry.length === 0 && batchRes.outcomes[0].value.partial === true, JSON.stringify({ allComplete: batchRes.allComplete, degraded: batchRes.degraded }));
+  }
 } finally {
   fs.rmSync(tmpRoot2, { recursive: true, force: true });
+  if (originalDshHome === undefined) delete process.env.DSH_HOME;
+  else process.env.DSH_HOME = originalDshHome;
 }
 const pass = results.filter(Boolean).length;
 console.log('SUMMARY: ' + pass + '/' + results.length + ' passed');

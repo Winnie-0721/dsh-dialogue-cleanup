@@ -189,8 +189,9 @@ gh workflow run pack-release.yml --repo Winnie-0721/dsh-dialogue-cleanup --ref m
 ## 7. 发版前跑一遍
 
 ```powershell
-pwsh -File scripts\release.ps1 -LocalOnly      # 全套门禁
+pwsh -File scripts\release.ps1 -LocalOnly      # 全套门禁（含官方协议隔离验收）
 node test/release-workflow.test.mjs            # 只跑发布工作流回归
+npm run verify:official:ci                     # 普通 Node + 临时 npm 官方包隔离验收（CI 同款）
 node test/mutate-tokens-official.mjs           # 变异测试：必须 survived 0
 ```
 
@@ -198,6 +199,9 @@ node test/mutate-tokens-official.mjs           # 变异测试：必须 survived 
 > 语法检查 + 全套测试 + 行尾守卫，并**断言测试条数 ≥ 200**（防止 glob 静默漏跑）。
 > 变异测试在独立的临时副本中先验证基线，再逐条运行变异。未匹配的变异会标为 `SKIP` 并计入 `survived`。
 > 只要有跳过或存活的变异，脚本就返回非零退出码。
+> 独立 job `official-protocol` 在 PR 与 main 推送时用普通 Node 在临时目录安装钉版本的
+> `@deepseek-ai/dsh-workspace` / `dsh-storage*` 包，并在临时 `DSH_HOME` 下跑
+> `verify-official-isolated.mjs`（级联、写锁、释放超时、运行中会话停止、缓存降级回执）。
 
 ## 8. 发布之后：改动什么时候生效
 
