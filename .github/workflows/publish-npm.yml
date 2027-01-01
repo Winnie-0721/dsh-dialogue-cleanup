@@ -1,79 +1,31 @@
 name: Publish to npm
 
-# 本文件是**唯一**的 npm 发布实现，也是 npm Trusted Publisher 上登记的那个文件名。
-#
-# ⚠️ 为什么本文件必须**自己**被标签触发，而不能由 pack-release.yml 用 workflow_call 调
-#    （v1.1.1 / v1.1.2 两次 npm 发布失败的真因；同一个根在参考仓库踩过三次）：
-#
-#    npm 官方文档《Trusted publishing》明确写着这条限制：
-#      "Some GitHub Actions workflows use workflow_call to invoke other workflows that
-#       run npm publish ... When this happens, validation checks **the calling
-#       workflow's name** instead of the workflow that actually contains the publish
-#       command, which can cause configuration mismatches."
-#      https://docs.npmjs.com/trusted-publishers/
-#
-#    也就是说：**OIDC 令牌**里的 `job_workflow_ref` 确实指向被调用的本文件（这点本仓库
-#    也实测过、也没错），但 **npm 服务端校验的是调用方**。两者不一致时，令牌看着完全
-#    正常、本文件里那段身份自检也一路绿灯，可一到 `npm stage publish` 就只回一句：
-#      npm error code ENEEDAUTH
-#      npm error need auth This command requires you to be logged in to https://registry.npmjs.org/
-#
-#    ⚠️ 本文件 1.1.2 及之前的注释曾把「job_workflow_ref = 被调用文件」当成「所以复用可行」
-#    的依据 —— 那是**错的**，正是那两次失败的成因。自检字段没错，错在推导：npm 不看它。
-#
-#    历史对照（很能说明问题）：
-#      · 1.1.0 成功：是**手动 workflow_dispatch 直接跑本文件**（ref=refs/heads/main）
-#        → 调用方就是本文件 → 校验通过 → npm 上留下 trustedPublisher 与 provenance 记录。
-#      · 1.1.1 / 1.1.2 失败：标签触发 pack-release.yml → workflow_call 本文件
-#        → npm 看到的是 pack-release.yml → 与登记的 publish-npm.yml 不符 → 令牌交换被拒
-#        （注解里就是 `OIDC 令牌交换被拒`，紧接着 ENEEDAUTH）。
-#
-#    结论：**取消 workflow_call 这条复用路径**。本文件自己监听 `push: tags: ['v*']`，
-#    与 pack-release.yml **并列**触发（一个发 GitHub Release，一个发 npm），互不调用。
-#    这样 npm 看到的调用方永远是本文件，与登记一致。
-#
-#    代价与取舍：发布逻辑仍然只有一份（就在本文件），只是从「被复用」改成「并列触发」。
-#    pack-release.yml 里那个 publish-npm job 已删除——它不可能通过校验。
-#
-# 版本号由 release.ps1 独家管理，这里绝不 bump：
-# npm version patch 会破坏 versionCode 归零纪律，且同版本重发会被 npm 拒。
 on:
-  # **主路径**：标签推送即发布（与 pack-release.yml 并列，两者互不调用）。
   push:
     tags: ['v*']
-  # 人工建 Release 时触发（注意：GITHUB_TOKEN 创建的 Release 不会触发 workflow）。
   release:
     types: [published]
-  # 手动触发：补发 / 重试都走这里（1.1.0 就是靠它发成功的）。
   workflow_dispatch:
 
-# id-token: write = npm Trusted Publishing（OIDC）：在 npmjs.com 给本包添加
-# Trusted publisher（repository=本仓库、workflow=本文件名）后，publish 不再需要 NPM_TOKEN。
-# 若改回 token 发布：给 publish 步骤加回 env: NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}。
 permissions:
   contents: read
   id-token: write
 
 jobs:
   gate:
-    # 同文件 gate job：job_workflow_ref 仍是 publish-npm.yml，不影响 npm OIDC Trusted Publisher。
-    # 发布前强制跑语法检查 + 全量测试 + tag/version 一致性校验，堵住手动 dispatch / 网页建 Release 绕过测试的口。
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22.14.0'
-      - name: 安装依赖与语法检查
+      - name: 安装依赖、语法检查与全量测试
         run: |
           npm ci --no-audit --no-fund
           npm run check
-      - name: 跑全量测试
-        run: npm test
+          npm test
       - name: 校验 ref 与 package.json 版本一致（防非标签发布）
         run: |
           node - <<'JS'
@@ -96,53 +48,23 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     needs: gate
-    # 【适配】本仓库的 package.json 在**根目录**（参考仓库在 plugin-market/ 子目录），
-    # 所以这里**不设** working-directory，否则会 ENOENT。
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: '22.14.0'
-          # 故意不写 registry-url：npmjs 是默认 registry；写它反而会让 setup-node
-          # 注入 NODE_AUTH_TOKEN=github.token（对 npm 无效），可能盖过 OIDC。
-
-      # OIDC 要求 npm ≥ 11.5.1（Node 自带的 10.x 不够新）。
-      # **两个坑**：
-      #  1) 不要写 `npm@latest`：npm 12 起要求 node ^22.22.2 || ^24.15.0 || >=26，
-      #     而这里钉的是 node 22.14.0 → `npm install -g npm@latest` 会 EBADENGINE 失败，
-      #     publish 根本没跑到（参考仓库 v1.1.6 第一次失败就是这个）。
-      #  2) `npm stage` 子命令要较新的 11.x（11.8.0 还没有）。`^11.5.1` 解析到最新 11.x，两全。
-      # 本包有一个运行时依赖（@deepseek-ai/schemastery，见 package.json），由 npm 在
-      # 安装/发布时解析；publish job 只做打包发布，不需要跑测试，所以不装依赖。
-      # checkout 下来就是发布内容。
       - run: npm install -g "npm@^11.5.1"
 
-      # **身份自检：把「文件名不对」从一句神秘的 ENEEDAUTH 变成一句看得懂的错。**
-      #
-      # npm 的 Trusted Publisher 按 workflow 文件名匹配。如果哪天有人又把发布步骤复制到
-      # pack-release.yml 里、或用 workflow_call 复用本文件，这里就会立刻红在**发布之前**，
-      # 并且直接告诉你登记的是哪个文件、实际是哪个文件——而不是等到
-      # `npm stage publish` 才甩一句 need auth。
-      #
-      # ⚠️ 这条自检**只能证明 OIDC 令牌里的字段**，证明不了 npm 会认。workflow_call 时
-      #    `job_workflow_ref` 仍是本文件（自检绿灯），而 npm 校验的是**调用方**（被拒）。
-      #    所以真正的保证是 `on:` 里的 `push: tags` 并列触发——别把它改回去。
-      #
-      # 注意：**不设 audience 之外的假设**——只请求令牌、解出声明、比对文件名。
-      # 这一步不发布任何东西，纯读。
       - name: 自检 OIDC 身份（文件必须是 publish-npm.yml）
         run: |
           python3 - <<'PY'
           import base64, json, os, sys, urllib.request
 
-          # 本 job 必须拿到 id-token: write（在下面的 permissions 里声明）。
           base = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL")
           token = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
           if not base or not token:
-              sys.exit("拿不到 OIDC 请求地址/令牌：确认本文件的 permissions 里有 `id-token: write`。")
+              sys.exit("拿不到 OIDC 请求地址/令牌：确认 permissions 里有 id-token: write。")
 
-          # 用 npm 的 audience 请求，确保拿到的就是 npm 会校验的那张令牌。
           req = urllib.request.Request(
               base + "&audience=npm:registry.npmjs.org",
               headers={"Authorization": "bearer " + token},
@@ -154,23 +76,12 @@ jobs:
 
           job_ref = claims.get("job_workflow_ref", "")
           print(f"job_workflow_ref = {job_ref}")
-          print(f"workflow_ref     = {claims.get('workflow_ref')}")
-
           expected = ".github/workflows/publish-npm.yml@"
           if expected not in job_ref:
-              sys.exit(
-                  "OIDC 身份不对：登记的是 publish-npm.yml，"
-                  f"但这次是 {job_ref.split('@')[0]}。"
-                  "发布步骤不得复制到别的 workflow 里跑，也不要再用 workflow_call 复用本文件。"
-              )
-          print("OIDC 身份正确：npm 会认这个文件名。")
+              sys.exit(f"OIDC 身份不对：登记的是 publish-npm.yml，但这次是 {job_ref.split('@')[0]}。")
+          print("OIDC 身份正确")
           PY
 
-      # 幂等闸门（原在 pack-release.yml 的重复 job 里，那个 job 已删，这段别丢）：
-      # 版本已在 npm 上就跳过——否则补跑 / workflow_dispatch 重跑时
-      # `npm stage publish` 会因版本已存在而失败，把整个发布弄红。
-      # 查的是 registry 上是否已有该版本（不是 dist-tags.latest，因为暂存发布在批准前
-      # 不会更新 latest，用 latest 判断会误判成「没发过」）。
       - name: 该版本已在 npm 则跳过（补跑幂等）
         id: guard
         run: |
@@ -179,42 +90,22 @@ jobs:
           echo "目标：$SPEC"
           if npm view "$SPEC" version >/dev/null 2>&1; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "$SPEC 已在 npm（公开或已批准），跳过"
+            echo "$SPEC 已在 npm，跳过"
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
-            echo "$SPEC 尚未公开——将提交暂存发布（暂存后仍需人工 2FA 批准才公开）"
+            echo "$SPEC 尚未公开，将提交暂存发布"
           fi
 
-      # ⚠️ 首次发布前必须在 npmjs.com 给本包配置 Trusted Publisher
-      # （repository=Winnie-0721/dsh-dialogue-cleanup、workflow=publish-npm.yml）。
-      # 新包在**首次发布前**还没有包设置页，需用 npm 的 "pending publisher" 先登记——
-      # 否则这一步会因 OIDC 无匹配而失败（见 docs/RELEASING.md）。
-      # 本包的 Trusted Publisher 若只授予 `npm stage publish` 与 `npm dist-tag`
-      # （没有 `npm publish`），普通 `npm publish` 会被拒：
-      #   403 OIDC permission denied for this action
-      # 所以走暂存发布；之后需人工批准（`npm stage approve <id>`，要 2FA）才公开。
-      # **把「静默降级」变成一句看得懂的错。**
-      #
-      # 为什么需要这一步：npm 的 oidc() 在令牌交换失败时**只写 verbose 日志然后
-      # return undefined**（lib/utils/oidc.js 的 catch 分支），于是后续 publish 退化成
-      # 一个**未认证**请求，最终只甩一句：
-      #     npm error code ENEEDAUTH
-      #     npm error need auth This command requires you to be logged in to ...
-      # 看日志的人会以为「npm 抽风」或「权限没给」，而真实原因（信任配置不匹配、
-      # 仓库/文件名写错）被完全吞掉 —— 本项目就这么被坑过一次。
-      #
-      # 所以这里主动做一次同样的交换，把 registry 的响应体**原样打印**。
-      # 注意：与上面的「文件名自检」一样，这一步**只读**，不发布任何东西。
       - name: 自检 OIDC 令牌交换（把静默的 ENEEDAUTH 变成具体原因）
         if: steps.guard.outputs.skip == 'false'
         run: |
           python3 - <<'PY'
-          import json, os, urllib.error, urllib.request
+          import json, os, sys, urllib.error, urllib.request
 
           base = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL")
           token = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
           if not base or not token:
-              raise SystemExit("拿不到 OIDC 请求地址/令牌")
+              sys.exit("拿不到 OIDC 请求地址/令牌")
 
           req = urllib.request.Request(
               base + "&audience=npm:registry.npmjs.org",
@@ -224,7 +115,6 @@ jobs:
 
           name = json.load(open("package.json"))["name"]
           url = "https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/" + name
-          # User-Agent 要像 npm 客户端：registry 会对「不像客户端」的请求换一条分支。
           ex = urllib.request.Request(
               url, method="POST",
               headers={
@@ -241,10 +131,10 @@ jobs:
           print(f"token exchange -> HTTP {status}")
           print("registry 响应：" + body[:600])
           if status >= 300:
-              print("::warning title=OIDC 令牌交换被拒::上面就是 registry 给出的原因；"
-                    "通常意味着 npm 上的 Trusted Publisher 与本次仓库/工作流文件名不匹配。")
-          else:
-              print("::notice title=OIDC 令牌交换成功::信任配置匹配，接下来可以发布。")
+              print("OIDC 令牌交换被拒（通常意味着 Trusted Publisher 的仓库或 workflow 文件名不匹配）")
+              sys.stdout.flush()
+              os._exit(1)
+          print("OIDC 令牌交换成功")
           PY
 
       - name: Stage publish to npm
@@ -254,6 +144,4 @@ jobs:
       - name: 提示下一步（暂存发布需人工批准）
         if: steps.guard.outputs.skip == 'false'
         run: |
-          echo "::notice title=npm 暂存发布已提交::这个包用的是 staged publishing，还需人工批准才会公开。"
-          echo "本地批准：npm stage list → npm stage approve <stage-id>（需要 2FA 一次性验证码）"
-          echo "或去 npmjs.com 该包页面点 Approve。"
+          echo "::notice title=npm 暂存发布已提交::还需人工批准才会公开：npm stage list → npm stage approve <stage-id>（需 2FA）"

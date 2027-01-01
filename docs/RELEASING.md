@@ -3,6 +3,8 @@
 本仓库的发布流程**复刻自 [dsh-plugin-market](https://github.com/Winnie-0721/dsh-plugin-market)**，
 并按本仓库的结构逐项适配。共用同一套版本号规则与同一条 CI 链路。
 
+> 文档总索引见 [docs/README.md](README.md)；用户视角的功能与配置说明见 [README.zh.md](../README.zh.md)。
+
 ## 1. 版本号规则
 
 | 名称 | 形式 | 在哪里用 |
@@ -46,10 +48,11 @@
    - `cordis.patch.yml` 存在且行 `name` 与包名一致（**加不加引号都认**）；
    - 客户端 bundle 含 `__ModuleLoader__.load` 且 `id` 等于包名，且不含 `eval` / `new Function`；
    - `lib/` 与 `client.js` 的非注释行里**不存在写死的旧版本号**；
-   - `test/*.test.mjs` **全部**通过（自动发现，不是写死清单）；
-   - **发布面干净**（`docs/`、`.github/`、`dist/` 之外的改动都会阻塞）。
-3. **递增**：写入新的 `version`；
-4. **提交**：`git commit`（内容只有 `package.json`）+ `git tag -a v<version>`；
+   - `test/*.test.mjs` **全部**通过（由 `scripts/run-tests.mjs` 枚举执行，不是写死清单）；
+   - 真实官方包隔离验收 `scripts/run-isolated-official.mjs` 通过（在临时目录安装钉版本的 `@deepseek-ai/dsh-workspace` / `dsh-storage*` 并用临时 `DSH_HOME` 运行）；
+   - **发布面干净**（`docs/`、`verify/`、`.github/`、`dist/` 之外的改动都会阻塞；`scripts/` 的改动也算发布面）。
+3. **递增**：写入新的 `package.json` `version`，并同步 `package-lock.json` 的根包版本（不动依赖包版本）；
+4. **提交**：`git add package.json package-lock.json` 后 `git commit` + `git tag -a v<version>`（若版本号未变化且无 diff 则不产生空提交）；
 5. **推送**：`git push --follow-tags`。标签推上去，Actions「Pack and Release」接手。
 
 CI 段（`.github/workflows/pack-release.yml`，`push: tags: ['v*']` 触发）：
@@ -89,7 +92,7 @@ pwsh -File scripts\release.ps1 -Bump patch -SkipPush
 | 客户端 bundle | `lib/client.js` | **`client.js`**（根） |
 | `exports["./client"]` | `./lib/client.js` | `./client.js` |
 | 回归测试 | `verify/*.test.mjs` | **`test/*.test.mjs`** |
-| 发布面判定 | `plugin-market/`、`docs/`、`scripts/` | 除 `docs/`、`.github/`、`dist/` 外都算 |
+| 发布面判定（自动识别升档证据） | `plugin-market/`、`docs/`、`scripts/` | git pathspec 排除 `scripts`、`verify`、`.github`、`docs`、`dist`；发布前脏工作区门禁只豁免 `docs/`、`verify/`、`.github/`、`dist/` |
 | npm 发布 job | 需 `working-directory: plugin-market` | **不能设**（会 ENOENT） |
 | 版本号读取 | `PLUGIN_VERSION` 常量 | `lib/index.js` 的 `version`（同样从清单读） |
 
@@ -172,19 +175,32 @@ npm stage approve <stage-id>      # 输入 2FA 一次性验证码
 `need auth`，变成**发布之前**就红在自检上；`test/release-workflow.test.mjs` 保证它排在
 `Stage publish` 之前。
 
+### 5.4 触发条件与 gate 前置
+
+`publish-npm.yml` 有三种触发方式，全部先经过同文件 `gate` job（`npm ci` → `npm run check` → `npm test` → ref 与 `package.json` 版本一致性校验），`gate` 绿了才进 `publish`：
+
+| 触发事件 | ref 校验规则 | 说明 |
+|---|---|---|
+| `push: tags: ['v*']` | ref 必须等于 `refs/tags/v<package.json version>` | 主路径，与 `pack-release.yml` 并列触发 |
+| `release: types: [published]` | ref 必须等于 `refs/tags/v<package.json version>` | 网页手动建 Release 时触发（`GITHUB_TOKEN` 建的 Release 不会触发其它 workflow，只触发本类事件） |
+| `workflow_dispatch` | 只允许在 `refs/heads/main` 或 `refs/tags/v<version>` 上运行 | 补发 / 重试入口 |
+
+注意：`workflow_dispatch` 在 `main` 分支上运行时，`publish` job **checkout 的是 `main` 的当前代码**，并用当前 `package.json` 的版本去暂存发布；只有跑在对应标签 ref 上才是按标签内容发 npm。
+`pack-release.yml` 的 `workflow_dispatch` 则不同：`release.ps1 -CiPack` 会按 `package.json` 推导出 `v<version>`，校验该标签存在后 **`git checkout --detach <tag>`**，门禁、`pnpm pack` 和建 Release 都以**标签内容**为准。
+
 ## 6. 手动补发 / 重试
 
 ```powershell
-# 走同一条 OIDC 通道（与 CI 完全一致），读 package.json 的当前版本去暂存发布
-gh workflow run publish-npm.yml --repo Winnie-0721/dsh-dialogue-cleanup --ref main
+# 补发 npm（走同一条 OIDC 通道）。建议显式指定标签 ref，确保发布内容就是标签内容：
+gh workflow run publish-npm.yml --repo Winnie-0721/dsh-dialogue-cleanup --ref v<version>
+# 只有确认 main 当前代码就是要补发的版本内容时，才用 --ref main
 
-# 补跑打包与建 Release：按 package.json 的版本找对应标签重打（Release 已存在则幂等补传附件）
+# 补跑打包与建 Release：按当前 ref 的 package.json 版本找到对应标签，checkout 标签后重打（Release 已存在则幂等补传附件）
 gh workflow run pack-release.yml --repo Winnie-0721/dsh-dialogue-cleanup --ref main
 ```
 
-幂等闸门（`该版本已在 npm 则跳过`）保证重跑不会因「版本已存在」而失败。
-**注意**：闸门命中时 `Stage publish` 那一步会被 **skipped** —— 此时 job 绿**不等于**发布成功
-（参考仓库有过这种错觉）。发新版本时要盯的是 `Stage publish to npm` 这一步本身。
+幂等闸门（`该版本已在 npm 则跳过`，用 `npm view <pkg>@<version> version` 判断，不看 `latest` tag）保证重跑不会因「版本已存在」而失败。
+**注意**：闸门命中时 `自检 OIDC 令牌交换`、`Stage publish to npm` 和后续提示步骤都会被 **skipped** —— 此时 job 绿**不等于**完成了新的发布。发新版本时要盯的是 `Stage publish to npm` 这一步本身，以及随后的 `npm stage approve`（见 §5.2）。
 
 ## 7. 发版前跑一遍
 
@@ -195,13 +211,10 @@ npm run verify:official:ci                     # 普通 Node + 临时 npm 官方
 node test/mutate-tokens-official.mjs           # 变异测试：必须 survived 0
 ```
 
-> 常规 CI（`.github/workflows/ci.yml`）会在 **push 到 main 与 PR** 时自动跑
-> 语法检查 + 全套测试 + 行尾守卫，并**断言测试条数 ≥ 200**（防止 glob 静默漏跑）。
-> 变异测试在独立的临时副本中先验证基线，再逐条运行变异。未匹配的变异会标为 `SKIP` 并计入 `survived`。
-> 只要有跳过或存活的变异，脚本就返回非零退出码。
-> 独立 job `official-protocol` 在 PR 与 main 推送时用普通 Node 在临时目录安装钉版本的
-> `@deepseek-ai/dsh-workspace` / `dsh-storage*` 包，并在临时 `DSH_HOME` 下跑
-> `verify-official-isolated.mjs`（级联、写锁、释放超时、运行中会话停止、缓存降级回执）。
+> 常规 CI（`.github/workflows/ci.yml`）在 **push 到 main、PR 到 main 与手动触发** 时运行：
+> - `test` job（Windows / Ubuntu × Node 22 / 24 矩阵）：`npm run check` 语法检查、测试文件数断言（`MIN_TEST_FILES=20`）、全套测试与条数断言（`MIN_TESTS=260`，当前本地已超过 23 个文件 / 350 条测试）、行尾守卫（`test/eol.test.mjs`，纯 LF 且 `git check-attr eol` 为 `lf`）。
+> - `official-protocol` job（PR、main 推送与手动触发）：用普通 Node 在临时目录安装钉版本的 `@deepseek-ai/dsh-workspace` / `dsh-storage*` 包，并在临时 `DSH_HOME` 下跑 `run-isolated-official.mjs`（级联、写锁、释放超时、运行中会话停止、缓存降级回执）。
+> - `mutation` job（仅 main 推送与手动触发，不在 PR 上跑）：在独立的临时副本中先验证基线，再逐条运行变异（`test/mutate-tokens-official.mjs`）。未匹配的变异标为 `SKIP` 并计入 `survived`；只要有 `SKIP` 或存活变异就返回非零退出码，CI 还要求 `survived=0` 且 `killed≥1`。
 
 ## 8. 发布之后：改动什么时候生效
 

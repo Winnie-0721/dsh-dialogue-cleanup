@@ -1,6 +1,6 @@
 # 变更记录
 
-> 更早版本变更记录见 [docs/archive/CHANGELOG-historical.md](docs/archive/CHANGELOG-historical.md) 或 GitHub Releases。
+> 更早版本变更记录见 [docs/archive/CHANGELOG-historical.md](docs/archive/CHANGELOG-historical.md)（归档总索引：[docs/archive/README.md](docs/archive/README.md)）或 GitHub Releases。
 
 ## Unreleased
 
@@ -13,7 +13,7 @@
 - **TEST-01**：`verify-official-isolated.mjs` 支持普通 Node + npm 官方包与 Electron + 安装包两种模式，覆盖级联、写锁、释放超时、运行中停止、缓存降级、置顶拒绝与级联预览；新增 CI `official-protocol` job 并接入 `release.ps1 -LocalOnly`。
 - 确认删除只提交预览返回的根 ID。置顶保护覆盖多级子代理和侧边对话，预览与删除都会检查级联范围。无法核实时拒绝删除。
 - **CLEAN-02 置顶保护**：置顶行带徽标且不可勾选，服务端删除前实时重读 `pinnedSessionIds`，置顶返回 `pinned`、状态不可读返回 `pinned-unavailable`（新增 `protectPinned` 配置，默认开启）。
-- **CLEAN-03 级联影响预览**：新增只读 `POST /preview` 与 `lib/preview.js`，严格按官方 `collectDeletionSet`（仅 `origin: subagent | side` 级联，普通 fork 不级联）在确认前展示预计删除数、后代与跳过原因；父子同选收敛为极大根；预览未就绪或失败时禁用确认按钮并提供重试。
+- **CLEAN-03 级联影响预览**：新增只读 `POST /preview` 与 `lib/preview.js`，严格按官方 `collectDeletionSet`（仅 `origin: subagent | side` 级联，普通 fork 不级联）在确认前展示预计删除数、后代与跳过原因；父子同选收敛为极大根；完整谱系读取失败时（`corpusReady: false`），单条与批量确认均禁用并提示重试。宿主执行时仍会重新计算删除范围。
 - **分类器对齐**：仅 `origin: subagent | side` 视为级联子级，普通 fork（仅 `parentSession`）归为 `main` 并标 `forkLineage`，不再误标为子代理。
 
 ### 界面重置与快捷清理（CLEAN-01）

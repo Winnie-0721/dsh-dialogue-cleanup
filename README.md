@@ -15,7 +15,7 @@
   <a href="https://www.dsh.so/artifact/dsh-dialogue-cleanup/?ref=badge"><img alt="dsh.so risk" src="https://cdn.dsh.so/badge/dsh-dialogue-cleanup.svg" /></a>
 </p>
 
-<p align="center"><strong>English</strong> · <a href="./README.zh.md">简体中文</a></p>
+<p align="center"><strong>English</strong> · <a href="./README.zh.md">简体中文</a> · <a href="./docs/README.md">Docs index</a></p>
 
 <p align="center"><strong>Delete DeepSeek Harness sessions cleanly, safely, and from the window you are already in.</strong></p>
 <p align="center">One item in the official session menu for single deletes, plus a refined bulk-cleanup page in Settings.</p>
@@ -31,6 +31,7 @@
   <a href="#architecture"><strong>Architecture</strong></a> ·
   <a href="#http-contract"><strong>HTTP API</strong></a> ·
   <a href="#configuration"><strong>Config</strong></a> ·
+  <a href="docs/README.md"><strong>Docs</strong></a> ·
   <a href="docs/RELEASING.md"><strong>Releasing</strong></a>
 </p>
 
@@ -176,7 +177,7 @@ Envelope: `{ ok: true, value }` or `{ ok: false, error: { code, message, hint? }
 |---|---|---|---|
 | `POST` | `/delete` | `{ sessionId }` or `{ sessionIds: [...] }` (1–200 ids) | Rate-limited per request; batch returns batch summary above. Single failures map via `STATUS` (`refused` / `origin-refused` / `unsupported-backend` / `release-timeout` / `session-owned` → 409, `bad-request` → 400, rate limit → 429, backend errors → 500; unlisted codes fall back to 500). Unknown session → idempotent `noop`. |
 | `GET` / `POST` | `/list` | `query`, `project`, `running`, `archived`, `blank`, `kind`, `pinned`, `preset`, `lastActivityBefore`, `lastActivityAfter`, `page`, `pageSize`, `sort` (`activity` / `created` / `size`), `includeSize`, `refresh` | Returns rows with `deletable`, `blockedReason`, `pinned`, `origin`, `classification`, `titleState`, and `sizeBytes` plus filter totals and title stats. `sizes.knownTotalBytes` counts measured logs on the current page only. Non-object JSON bodies → 400. |
-| `POST` | `/preview` | `{ sessionIds: [...] }` (1–200) or `{ sessionId }` | Read-only cascade preview. Does **not** rate-limit delete quota, write audit or call `deleteSession`. Returns `roots`, `rootCount`, `descendantCount`, `totalCount`, `descendants`, `nonCascadeChildren`, `skipped`, `nonAtomic: true`. |
+| `POST` | `/preview` | `{ sessionIds: [...] }` (1–200) or `{ sessionId }` | Read-only cascade preview. Does **not** rate-limit delete quota, write audit or call `deleteSession`. The dialog requires `corpusReady: true` for confirmation and offers a retry otherwise. Returns `roots`, `rootCount`, `descendantCount`, `totalCount`, `descendants`, `nonCascadeChildren`, `skipped`, `nonAtomic: true`. |
 | `GET` | `/status` | — | Plugin version, capabilities, config, runtime paths and audit state. |
 
 ### `titleState` and cascade semantics
@@ -268,8 +269,11 @@ CI (`.github/workflows/ci.yml`) runs on Windows and Ubuntu with Node 22 and 24 a
 | `client.js` | web client: contextMenus item, Settings section panel, `<dialog>` overlays and CSS |
 | `scripts/render-shot.mjs` | renders real component trees and rasterises README screenshots |
 | `scripts/release.ps1` | release versioning, local gate and CI release helper |
+| `docs/README.md` | documentation index (current docs, marketplace detail pages, archive and assets) |
 | `docs/RELEASING.md` | versioning rules and OIDC release pipeline |
 | `docs/DETAIL.md` / `docs/DETAIL.zh.md` | short marketplace detail documents |
+| `docs/archive/` | historical verification, remediation and performance reports (index in `docs/archive/README.md`); conclusions reflect their original versions only |
+| `docs/assets/` | README screenshots rendered from real components via `npm run shots` |
 
 ## License
 

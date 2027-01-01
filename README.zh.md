@@ -15,7 +15,7 @@
   <a href="https://www.dsh.so/artifact/dsh-dialogue-cleanup/?ref=badge"><img alt="dsh.so risk" src="https://cdn.dsh.so/badge/dsh-dialogue-cleanup.svg" /></a>
 </p>
 
-<p align="center"><a href="./README.md">English</a> · <strong>简体中文</strong></p>
+<p align="center"><a href="./README.md">English</a> · <strong>简体中文</strong> · <a href="./docs/README.md">文档索引</a></p>
 
 <p align="center"><strong>干净、安全地删除 DeepSeek Harness 会话——不用离开当前窗口，也不用重启。</strong></p>
 <p align="center">官方会话菜单里一项做单条删除，设置页里一页清爽的界面做批量清理。</p>
@@ -31,6 +31,7 @@
   <a href="#工作原理"><strong>工作原理</strong></a> ·
   <a href="#http-契约"><strong>HTTP API</strong></a> ·
   <a href="#配置项"><strong>配置项</strong></a> ·
+  <a href="docs/README.md"><strong>文档索引</strong></a> ·
   <a href="docs/RELEASING.md"><strong>发布流程</strong></a>
 </p>
 
@@ -166,7 +167,7 @@ dsh plugin --profile web add dsh-dialogue-cleanup
 |---|---|---|---|
 | `POST` | `/delete` | `{ sessionId }` 或 `{ sessionIds: [...] }`（1–200 条） | 按请求限流；单条失败映射 `STATUS`（`refused`/`origin-refused`/`unsupported-backend`/`release-timeout`/`session-owned` 为 409，`bad-request` 为 400，限流 429，后端异常 500；未列出的保护类错误码回退 500）；不存在的会话返回幂等 `noop`。 |
 | `GET` / `POST` | `/list` | `query`、`project`、`running`、`archived`、`blank`、`kind`、`pinned`、`preset`、`lastActivityBefore`、`lastActivityAfter`、`page`、`pageSize`、`sort`（`activity` / `created` / `size`）、`includeSize`、`refresh` | 返回带 `deletable` / `blockedReason` / `pinned` / `classification` / `titleState` / `sizeBytes` 的行。`sizes.knownTotalBytes` 仅汇总本页已测日志。非对象 JSON 请求体返回 400。 |
-| `POST` | `/preview` | `{ sessionIds: [...] }`（1–200）或 `{ sessionId }` | 只读级联预览：不扣删除限流配额、不写审计、不调 `deleteSession`。返回 `roots`、`rootCount`、`descendantCount`、`totalCount`、`descendants`、`nonCascadeChildren`、`skipped` 和 `nonAtomic: true`。 |
+| `POST` | `/preview` | `{ sessionIds: [...] }`（1–200）或 `{ sessionId }` | 只读级联预览：不扣删除限流配额、不写审计、不调 `deleteSession`。仅当 `corpusReady: true` 时才能在弹窗确认，否则提示重试。返回 `roots`、`rootCount`、`descendantCount`、`totalCount`、`descendants`、`nonCascadeChildren`、`skipped` 和 `nonAtomic: true`。 |
 | `GET` | `/status` | — | 插件版本、能力探测、配置、运行路径与审计状态。 |
 
 ### `titleState` 与级联规则
@@ -257,8 +258,11 @@ CI（`.github/workflows/ci.yml`）在 Windows / Ubuntu 和 Node 22 / 24 矩阵�
 | `client.js` | 客户端半：菜单项、设置页面板、`<dialog>` 弹窗与样式 |
 | `scripts/render-shot.mjs` | 渲染真实组件树并生成 README 配图 |
 | `scripts/release.ps1` | 版本递增、本地门禁与 CI 发布辅助 |
+| `docs/README.md` | 文档索引（当前文档、详情页文档、历史归档与配图说明） |
 | `docs/RELEASING.md` | 版本规则与 OIDC 发布流水线 |
 | `docs/DETAIL.md` / `docs/DETAIL.zh.md` | 插件市场展示用的简短详情文档 |
+| `docs/archive/` | 历史验收、整改与性能报告归档（索引见 `docs/archive/README.md`）；结论只反映各自写作时的版本 |
+| `docs/assets/` | README 配图（真实组件渲染生成，用 `npm run shots` 重新生成） |
 
 ## License
 
