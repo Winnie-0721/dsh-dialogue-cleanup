@@ -1467,7 +1467,7 @@ test("CLEAN-03 确认弹窗：打开后请求 /preview，展示级联后代并�
         json: async () => ({
           ok: true,
           value: {
-            roots: ['session-abc'], rootCount: 1, descendantCount: 1, totalCount: 2,
+            corpusReady: true, roots: ['session-abc'], rootCount: 1, descendantCount: 1, totalCount: 2,
             expectedDeletedIds: ['session-abc', 'child-1'],
             descendants: [{ sessionId: 'child-1', viaRoot: 'session-abc', origin: 'subagent', pinned: false }],
             pinnedDescendants: [], nonCascadeChildren: [{ sessionId: 'fork-9', origin: 'fork', pinned: false }],
@@ -1793,7 +1793,7 @@ test("级联预览：后端延迟 50ms 返回也必须收敛到预览结果，�
           json: async () => ({
             ok: true,
             value: {
-              roots: ['session-abc'], rootCount: 1, descendantCount: 1, totalCount: 2,
+              corpusReady: true, roots: ['session-abc'], rootCount: 1, descendantCount: 1, totalCount: 2,
               expectedDeletedIds: ['session-abc', 'child-1'],
               descendants: [{ sessionId: 'child-1', viaRoot: 'session-abc', origin: 'subagent', pinned: false }],
               pinnedDescendants: [], nonCascadeChildren: [], skipped: [], pinnedKnown: true, nonAtomic: true,
@@ -1844,7 +1844,7 @@ test("级联预览：预览失败后点「重试预览」按钮能重新请求�
           json: async () => ({
             ok: true,
             value: {
-              roots: ['session-abc'], rootCount: 1, descendantCount: 0, totalCount: 1,
+              corpusReady: true, roots: ['session-abc'], rootCount: 1, descendantCount: 0, totalCount: 1,
               expectedDeletedIds: ['session-abc'], descendants: [], pinnedDescendants: [],
               nonCascadeChildren: [], skipped: [], pinnedKnown: true, nonAtomic: true,
             },
@@ -1882,6 +1882,41 @@ test("级联预览：预览失败后点「重试预览」按钮能重新请求�
   app.applyCleanups();
 });
 
+test("级联预览：摘要含有效根仍禁止确认，重试取得完整谱系后才放行", async () => {
+  const responses = [{ corpusReady: false }, {}, { corpusReady: "true" }, { corpusReady: true }];
+  const requests = [];
+  const app = boot({ fetchImpl: async (url) => {
+    requests.push(url);
+    const value = {
+      ...responses.shift(), roots: ["root"], rootCount: 1, descendantCount: 0, totalCount: 1,
+      descendants: [], pinnedDescendants: [], nonCascadeChildren: [], skipped: [],
+    };
+    return { status: 200, json: async () => ({ ok: true, value }) };
+  } });
+  app.triggerDelete("root", "根会话");
+  const render = makePanelRenderer(app, OVERLAY_SLOT);
+  render();
+  for (let i = 0; i < 3; i++) {
+    await new Promise((resolve) => setImmediate(resolve));
+    const find = render();
+    const confirm = find("dscc-btn-danger")[0];
+    assert.equal(confirm.props.disabled, true);
+    await confirm.props.onClick();
+    assert.equal(requests.length, i + 1, "即使直接调用按钮回调也不能提交删除");
+    assert.equal(find("dscc-preview-box").length, 0, "不展示可能低估的摘要计数");
+    assert.match(collectText(find("dscc-warn")[0]).join(""), /完整会话谱系/);
+    find("dscc-btn-small")[0].props.onClick();
+    render();
+  }
+  await new Promise((resolve) => setImmediate(resolve));
+  const find = render();
+  assert.equal(find("dscc-btn-danger")[0].props.disabled, false);
+  assert.match(collectText(find("dscc-preview-box")[0]).join(""), /重新计算删除范围/);
+  assert.equal(requests.length, 4);
+  assert.ok(requests.every((url) => url.endsWith("/preview")));
+  app.applyCleanups();
+});
+
 test("级联预览：关闭后重开同一会话必须刷新，迟到响应不得覆盖新结果", async () => {
   const requests = [];
   const app = boot({ fetchImpl: (url, init) => new Promise((resolve) => {
@@ -1903,7 +1938,7 @@ test("级联预览：关闭后重开同一会话必须刷新，迟到响应不�
     return render();
   };
   const ready = {
-    roots: ["session-abc"], rootCount: 1, descendantCount: 0, totalCount: 1,
+    corpusReady: true, roots: ["session-abc"], rootCount: 1, descendantCount: 0, totalCount: 1,
     descendants: [], pinnedDescendants: [], nonCascadeChildren: [], skipped: [],
   };
 
@@ -1937,7 +1972,7 @@ test("删除确认只发送预览根，跳过项和被覆盖的子会话不会�
       if (url.endsWith("/preview")) {
         previews.push(JSON.parse(init.body).sessionIds);
         return { status: 200, json: async () => ({ ok: true, value: {
-          roots, rootCount: roots.length, totalCount: roots.length + 1, descendantCount: 1,
+          corpusReady: true, roots, rootCount: roots.length, totalCount: roots.length + 1, descendantCount: 1,
           descendants: [{ sessionId: "child", viaRoot: "parent", origin: "side" }],
           pinnedDescendants: [], nonCascadeChildren: [],
           skipped: [
@@ -1974,7 +2009,7 @@ test("未选中的根、重复根、与跳过项冲突或零根均禁止提交",
     const app = boot({ fetchImpl: async (url) => {
       urls.push(url);
       return { status: 200, json: async () => ({ ok: true, value: {
-        roots, rootCount: roots.length, totalCount: roots.length, descendantCount: 0,
+        corpusReady: true, roots, rootCount: roots.length, totalCount: roots.length, descendantCount: 0,
         descendants: [], pinnedDescendants: [], nonCascadeChildren: [],
         skipped: roots.length === 1 && roots[0] === "a" ? [{ sessionId: "a", reason: "跳过" }] : [],
       } }) };

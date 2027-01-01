@@ -297,7 +297,7 @@ const app = boot(async (url, init) => {
       json: async () => ({
         ok: true,
         value: {
-          roots: ids, rootCount: ids.length, descendantCount: descendants.length,
+          corpusReady: true, roots: ids, rootCount: ids.length, descendantCount: descendants.length,
           expectedDeletedIds: [...ids, ...descendants.map((d) => d.sessionId)],
           totalCount: ids.length + descendants.length,
           descendants, pinnedDescendants: [], nonCascadeChildren: [], skipped: [],

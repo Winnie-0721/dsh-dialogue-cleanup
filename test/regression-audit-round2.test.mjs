@@ -371,7 +371,7 @@ test("删除后侧栏刷新：真实执行确认弹窗 run() 会调用官方客�
   new Function("window", "require", "fetch", "document", "URLSearchParams", src)(fakeWin, () => ReactStub, async (url, init) => {
     if (String(url).endsWith("/preview")) {
       return { status: 200, json: async () => ({ ok: true, value: {
-        roots: ["del-a"], rootCount: 1, totalCount: 2, descendantCount: 1,
+        corpusReady: true, roots: ["del-a"], rootCount: 1, totalCount: 2, descendantCount: 1,
         descendants: [{ sessionId: "del-a-sub", viaRoot: "del-a", origin: "side" }],
         pinnedDescendants: [], nonCascadeChildren: [], skipped: [],
       } }) };

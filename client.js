@@ -147,6 +147,7 @@ window.__ModuleLoader__.load({
         "preview.loading": "正在核对级联影响…",
         "preview.retry": "重新核对预览",
         "preview.unavailable": "无法获取级联预览，为避免误删暂不开放确认按钮。",
+        "preview.lineageUnavailable": "未能读取完整会话谱系，可能漏算连带删除的会话。请重新核对预览后再确认。",
         "preview.summary": "预计删除 {total} 条（根会话 {roots} 条，连带 {desc} 条）",
         "preview.rootsLabel": "根会话",
         "preview.descTitle": "连带删除的子代理与侧边对话",
@@ -315,6 +316,7 @@ window.__ModuleLoader__.load({
         "preview.loading": "Checking cascade impact…",
         "preview.retry": "Retry preview",
         "preview.unavailable": "Could not load cascade preview; confirmation is disabled to prevent blind deletion.",
+        "preview.lineageUnavailable": "Could not load the full session lineage. The preview may omit descendants. Retry the preview before confirming.",
         "preview.summary": "Expected deletion: {total} total ({roots} root + {desc} descendants)",
         "preview.rootsLabel": "Root sessions",
         "preview.descTitle": "Expected cascade descendants (subagents / side chats)",
@@ -1569,6 +1571,10 @@ window.__ModuleLoader__.load({
         if (typeof body?.ok !== "boolean" || (body.ok && (!validPreview(body.value, sessionIds) || response.ok === false))) {
           return { ok: false, error: { code: "badResponse", message: `HTTP ${response.status}` } };
         }
+        // 摘要可能漏掉级联后代，只有完整谱系才能进入可确认状态。
+        if (body.ok && body.value.corpusReady !== true) {
+          return { ok: false, error: { code: "lineageUnavailable" } };
+        }
         return body;
       } catch (error) {
         return { ok: false, error: { code: "network", message: String(error?.message ?? error) } };
@@ -2052,7 +2058,7 @@ window.__ModuleLoader__.load({
               ? h(
                   "div",
                   { key: "pvFail", className: "dscc-warn" },
-                  h("p", null, t("preview.unavailable")),
+                  h("p", null, t(state.preview.error?.code === "lineageUnavailable" ? "preview.lineageUnavailable" : "preview.unavailable")),
                   h(
                     "button",
                     {
