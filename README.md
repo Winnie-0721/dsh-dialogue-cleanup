@@ -5,7 +5,7 @@
   <a href="https://www.npmjs.com/package/dsh-dialogue-cleanup"><img alt="npm downloads" src="https://img.shields.io/npm/dt/dsh-dialogue-cleanup" /></a>
   <a href="https://github.com/Winnie-0721/dsh-dialogue-cleanup/releases/latest"><img alt="GitHub release" src="https://img.shields.io/github/v/release/Winnie-0721/dsh-dialogue-cleanup" /></a>
   <a href="https://github.com/Winnie-0721/dsh-dialogue-cleanup/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Winnie-0721/dsh-dialogue-cleanup" /></a>
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg" /></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/Winnie-0721/dsh-dialogue-cleanup?label=License&amp;color=yellow" /></a>
   <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="DeepSeek Harness >=0.4.0-0 <0.5.0-0" src="https://img.shields.io/badge/DeepSeek%20Harness-%3E%3D0.4.0--0%20%3C0.5.0--0-blue" /></a>
 </p>
 
@@ -96,7 +96,7 @@ Unknown values appear as `—` and sort after actual `0 B` logs.
 The plugin reads metadata in bulk with `sessionPersistence.list()`. For missing sizes, it calls
 `stat()` on the current page or, when sorting by size, on all matching sessions. Each snapshot
 allows up to 16 concurrent lookups and expires after 15 seconds or on refresh or deletion.
-The first size sort can take longer on backends that require individual lookups.
+Bulk reads, queueing and individual lookups share a 1.5-second budget. On timeout the list keeps measured sizes, marks the rest unknown and sets `sizes.timedOut` to `true`. The next size request starts a fresh lookup.
 
 <p align="center"><img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/sizes.png" alt="Storage size column with largest-size sorting and measured/unknown summary" width="780" /></p>
 
@@ -109,7 +109,7 @@ into the browser *top layer* (above Settings), with focus trap, busy `Esc` prote
 
 ### 5. Bulk confirmation
 
-Shows expected cascade scope for the batch and warns that server-side execution continues even if the browser disconnects.
+Confirmation submits only the preview’s `roots`. Skipped targets stay excluded even if their state changes. Descendants covered by a parent are handled once through the cascade. Disconnecting does not stop a batch already in progress.
 
 <p align="center"><img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/bulk-confirm.png" alt="Bulk deletion confirmation" width="560" /></p>
 
@@ -149,8 +149,8 @@ One npm package carries both halves:
 ### Deletion pipeline
 
 1. **Input & permission checks** — owner peer, same-origin, content type, JSON body shape, body size and rate limit.
-2. **Pinned protection** — `readPinnedSessionIds` reads the live pin set; pinned targets (`pinned`) or unreadable pin state (`pinned-unavailable`) are refused without calling the official API.
-3. **Running-state check** — with `requireIdleSession: true` (default), running sessions are refused (`refused`) and unknown running state refuses with `probe-unavailable`.
+2. **Running-state check** — with `requireIdleSession: true` (default), running sessions are refused (`refused`) and unknown running state refuses with `probe-unavailable`.
+3. **Pinned protection** — the service checks pins again before each deletion. A pinned root or cascade descendant returns `pinned`. Unverifiable pins or required lineage return `pinned-unavailable`. Both prevent the official delete call.
 4. **Official `workspaceRegistry.deleteSession(sessionId)`** — lineage & capability checks, descendant collection, `workspace/session-stop` release, cross-process `reserveDeletion` locks, descendant-before-root removal and registry cleanup.
 5. **Projection-cache cleanup** — calls `deleteMany` on `storageDomain.get("session_projcache").table("sessions")` (or guarded file fallback when unavailable). Batch runs do one merged cleanup over the union of `deletedIds` **before** computing summary counts.
 6. **Audit & sidebar refresh** — appends a minimised JSONL line to `<DSH_HOME>/logs/dialogue-cleanup.jsonl` (failure marks `partial`/`degraded`, never rolls back or misreports deletion), and the client calls official `sessions.refresh()`.
@@ -198,7 +198,7 @@ A patch override **replaces the whole `config` object** — write every key you 
 | `auditRotateKeep` | `3` | rotated `.1` … `.N` files kept |
 | `rateLimitPerMinute` | `60` | delete requests per minute (one batch = one request); `0` disables |
 | `requireIdleSession` | `true` | local safety valve: refuse running sessions first; turn off to let official `workspace/session-stop` release them |
-| `protectPinned` | `true` | protect pinned roots; refuse when pin state is unreadable |
+| `protectPinned` | `true` | protect pinned roots and cascade descendants, refusing deletion when protection cannot be verified |
 | `matchAlternateIdSpelling` | `true` | also clean the other `session-` spelling in projection caches, guarded by known-session checks |
 | `removeProjectionCache` | `true` | remove derived projection cache after official deletion |
 | `titleCacheTtlMs` | `300000` | folded-title cache TTL (ms); `0` disables cross-request title caching |
@@ -213,7 +213,7 @@ Retired keys `confirmInUi` and `clearRegistryRecords` are stripped with a deprec
 
 - **Requires the official delete protocol.** Hosts without `workspaceRegistry.deleteSession` return `cleanup-unavailable` instead of falling back to manual file deletion. SQLite shared-history backends that report `capabilities().delete === false` return `unsupported-backend`.
 - **Preview is not atomic.** `/preview` reflects a point-in-time snapshot; official `deleteSession` recomputes its deletion set at execution time. The dialog states this explicitly.
-- **Pinned protection is root-scoped.** A non-pinned parent can be deleted along with its pinned sub-sessions (they belong to the parent lineage); pinned descendants are flagged in the preview.
+- **Pin protection covers nested subagents and side chats.** Pins on separate fork or rewind branches do not block deletion of the parent. When `protectPinned` is disabled, the preview flags pinned descendants that would be deleted.
 - **Size estimates are log-only, not freed space.** Size readings come from `sizeBytes` of persisted logs (physical JSONL size) and exclude projection caches or attachments. The plugin caches measurements for up to 15 seconds and clears them on refresh or deletion. Unmeasurable backends or unsaved sessions show `—` (unknown), never `0`.
 - **No undo / trash bin.** Deletion is physical. Archiving (via official sidebar) remains reversible; the plugin deliberately does not build a private recycle bin.
 - **Screenshots use a pinned light theme.** They render real components and real CSS with demo data, not photographs of a running GUI.
@@ -241,7 +241,7 @@ pwsh -File scripts/release.ps1 -LocalOnly
 node scripts/render-shot.mjs
 ```
 
-Local suite size at time of writing: **343 tests across 23 files**.
+Local suite size at time of writing: **350 tests across 23 files**.
 CI (`.github/workflows/ci.yml`) runs on Windows and Ubuntu with Node 22 and 24 and asserts
 `MIN_TESTS=260`, `MIN_TEST_FILES=20`, pure-LF line endings (`test/eol.test.mjs`), plus dedicated
 `mutation` and `official-protocol` jobs.

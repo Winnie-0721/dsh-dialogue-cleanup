@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "对话清理",
-    "description": "在运行中的 DeepSeek Harness Web 界面里彻底删除会话，支持单条与批量清理：走官方 workspaceRegistry.deleteSession 删除协议，停止关联代理与定时任务、级联清理子代理与侧边对话后代、尊重跨进程写锁，并清理注册表引用与派生投影缓存。",
+    "description": "在运行中的 DeepSeek Harness 里安全清理会话：在「设置 → 对话清理」中用快捷预设、筛选和统计占用挑选候选，确认前先预览级联影响，再批量删除；侧边栏会话行的「…」菜单可删除单条会话。删除走官方 workspaceRegistry.deleteSession 协议，默认保护置顶与运行中的会话，删除后不可恢复。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

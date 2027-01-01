@@ -11,6 +11,7 @@
 - **SAFE-01**：批内共享运行态快照最多保鲜 2 秒后自动重探；运行态不可知时返回独立错误码 `probe-unavailable` 保守拒绝（不再默认空闲放行）。
 - **SAFE-02**：审计每次写入前校验祖先目录 `realpath` 并拒绝符号链接/junction 逃逸；大小检查、轮转与追加串行化，消除并发覆盖 `.1` 的窗口。
 - **TEST-01**：`verify-official-isolated.mjs` 支持普通 Node + npm 官方包与 Electron + 安装包两种模式，覆盖级联、写锁、释放超时、运行中停止、缓存降级、置顶拒绝与级联预览；新增 CI `official-protocol` job 并接入 `release.ps1 -LocalOnly`。
+- 确认删除只提交预览返回的根 ID。置顶保护覆盖多级子代理和侧边对话，预览与删除都会检查级联范围。无法核实时拒绝删除。
 - **CLEAN-02 置顶保护**：置顶行带徽标且不可勾选，服务端删除前实时重读 `pinnedSessionIds`，置顶返回 `pinned`、状态不可读返回 `pinned-unavailable`（新增 `protectPinned` 配置，默认开启）。
 - **CLEAN-03 级联影响预览**：新增只读 `POST /preview` 与 `lib/preview.js`，严格按官方 `collectDeletionSet`（仅 `origin: subagent | side` 级联，普通 fork 不级联）在确认前展示预计删除数、后代与跳过原因；父子同选收敛为极大根；预览未就绪或失败时禁用确认按钮并提供重试。
 - **分类器对齐**：仅 `origin: subagent | side` 视为级联子级，普通 fork（仅 `parentSession`）归为 `main` 并标 `forkLineage`，不再误标为子代理。
@@ -24,6 +25,7 @@
 ### 存储占用查看（CLEAN-04）
 
 - 新增 `lib/session-sizes.js`，通过 `includeSize` 和 `sort=size` 按需读取日志大小。默认列表不增加读取。快照缓存 15 秒，刷新或删除后失效。
+- 大小查询共用 1.5 秒预算。超时后列表保留已知值，未完成的显示为未知，下次统计重新查询。
 - 批量结果缺少大小时，普通查看仅补查当前页，按大小排序则在分页前补查全部匹配项。同一快照最多并发查询 16 条。
 - 列表显示本页与已选日志的已知大小，未知条数单独列出。宽屏显示相对大小条，窄屏将大小与时间放在一起。
 

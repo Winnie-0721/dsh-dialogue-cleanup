@@ -6,7 +6,7 @@
  *   2. 置顶集合来源不可读时 fail-closed 拒绝删除与列表勾选；
  *   3. 级联预览严格按官方 origin=subagent/side 规则计算，普通 fork 不级联、父子同选不重复计数；
  *   4. POST /preview 只读：不写审计、不调用 deleteSession、不消耗删除限流配额；
- *   5. 含置顶后代的根允许删除父会话（子会话随父走），但在预览里如实提示；
+ *   5. 含置顶级联后代的根默认拒绝删除，普通 fork / rewind 不受影响；
  *   6. 确认弹窗显示级联预览并在预览未完成/全跳过时禁用「永久删除」。
  */
 import { test } from "node:test";
@@ -37,7 +37,10 @@ function makeEnv({ headers = [], pinned = [], pinnedBroken = false, running = []
             const set = new Set([id]); const q = [id];
             for (let i = 0; i < q.length; i++) {
               for (const h of headerMap.values()) {
-                if (h.parentSession === q[i] && (h.origin === 'subagent' || h.origin === 'side')) set.add(h.id);
+                if (!set.has(h.id) && h.parentSession === q[i] && (h.origin === "subagent" || h.origin === "side")) {
+                  set.add(h.id);
+                  q.push(h.id);
+                }
               }
             }
             return [...set];
@@ -85,14 +88,83 @@ test("CLEAN-02 服务端删除：置顶状态不可读时返回 pinned-unavailab
   assert.equal(list.value.items[0].deletable, false, "置顶状态不可读时列表行同样不开放删除");
 });
 
-test("CLEAN-02 语义：未置顶父会话可删除（含置顶子代理随父级联），批量不将置顶根放入重试", async () => {
-  const env = makeEnv({ headers: [{ id: "root" }, { id: "sub-pin", origin: "subagent", parentSession: "root" }], pinned: ["sub-pin"] });
-  const { deleteBatch } = await import('../lib/batch.js');
-  const batch = await deleteBatch(env.make(), ['sub-pin', 'root'], { kind: 'test' });
-  assert.deepEqual(batch.retry, [], '置顶根与已删根都不进入重试');
-  assert.equal(batch.outcomes[0].outcome, 'refused');
-  assert.equal(batch.outcomes[1].outcome, 'deleted');
-  assert.deepEqual(env.calls, ['root'], '置顶子代理未单独调官方删除，但随父会话级联删除');
+const family = [
+  { id: "root" },
+  { id: "sub", origin: "subagent", parentSession: "root" },
+  { id: "side", origin: "side", parentSession: "sub" },
+  { id: "fork", origin: "fork", parentSession: "root" },
+  { id: "safe" },
+];
+
+test("置顶孙会话保护整条级联路径，列表、预览和批量删除一致", async () => {
+  const env = makeEnv({ headers: family, pinned: ["side"] });
+  const svc = env.make();
+  const ids = ["side", "sub", "root", "safe"];
+  const list = await svc.listSessions({ kind: "all" });
+  for (const id of ids.slice(0, 3)) {
+    const row = list.value.items.find((item) => item.sessionId === id);
+    assert.equal(row.deletable, false);
+    assert.match(row.blockedReason, /置顶/);
+  }
+  const { value } = await svc.previewSession({ sessionIds: ids });
+  assert.deepEqual(value.expectedDeletedIds, ["safe"]);
+  assert.deepEqual(value.skipped.map((item) => item.code), ["pinned", "pinned", "pinned"]);
+  assert.deepEqual(env.audits, []);
+  const { deleteBatch } = await import("../lib/batch.js");
+  const batch = await deleteBatch(svc, ids, { kind: "test" });
+  assert.deepEqual(batch.retry, []);
+  assert.deepEqual(batch.outcomes.map((item) => item.outcome), ["refused", "refused", "refused", "deleted"]);
+  assert.deepEqual(env.calls, ["safe"]);
+  assert.ok(env.audits.some((entry) => entry.sessionId === "root" && entry.phase === "refused-pinned-descendant"));
+});
+
+test("置顶普通分叉不阻止父删除，显式关闭保护时预览提示置顶后代", async () => {
+  const env = makeEnv({ headers: family, pinned: ["fork"] });
+  const svc = env.make();
+  const request = { sessionIds: ["root"] };
+  assert.deepEqual((await svc.previewSession(request)).value.roots, ["root"]);
+  assert.deepEqual((await svc.deleteSession("root")).value.deletedIds, ["root", "sub", "side"]);
+  const disabled = makeEnv({ headers: family, pinned: ["sub"] }).make({ protectPinned: false });
+  assert.deepEqual((await disabled.previewSession(request)).value.pinnedDescendants, ["sub"]);
+  assert.equal((await disabled.deleteSession("root")).ok, true);
+});
+
+test("预览后置顶以及读取谱系时新增置顶都能拦截单条删除", async () => {
+  const env = makeEnv({ headers: family });
+  const svc = env.make();
+  assert.equal((await svc.previewSession({ sessionIds: ["root"] })).value.totalCount, 3);
+  env.pinnedSet.add("sub");
+  assert.equal((await svc.deleteSession("root")).error.code, "pinned");
+  env.pinnedSet.delete("sub");
+  env.pinnedSet.add("fork");
+  const get = env.ctx.get;
+  env.ctx.get = (name) => name === "sessionQuery" ? { async listSessions() {
+    env.pinnedSet.add("side");
+    return get(name).listSessions();
+  } } : get(name);
+  assert.equal((await svc.deleteSession("root")).error.code, "pinned");
+  assert.deepEqual(env.calls, []);
+});
+
+test("有置顶会话时，谱系缺失、损坏或查询失败均不能用摘要放行", async () => {
+  for (const listSessions of [
+    async () => [],
+    async () => [null],
+    async () => family.filter((h) => h.id !== "sub").map((header) => ({ header })),
+    async () => { throw Error("offline"); },
+  ]) {
+    const env = makeEnv({ headers: family, pinned: ["side"] });
+    const get = env.ctx.get;
+    env.ctx.get = (name) => name === "sessionQuery" ? { listSessions } : get(name);
+    const svc = env.make();
+    const { value } = await svc.previewSession({ sessionIds: ["root"] });
+    assert.deepEqual(value.roots, []);
+    assert.equal(value.skipped[0].code, "pinned-unavailable");
+    const list = await svc.listSessions({ kind: "all" });
+    assert.equal(list.value.items.find((row) => row.sessionId === "root").deletable, false);
+    assert.equal((await svc.deleteSession("root")).error.code, "pinned-unavailable");
+    assert.deepEqual(env.calls, []);
+  }
 });
 
 test("CLEAN-03 预览纯函数：只级联 subagent/side，普通 fork 不级联、父子同选不重复计数", () => {
@@ -107,7 +179,7 @@ test("CLEAN-03 预览纯函数：只级联 subagent/side，普通 fork 不级联
   const pv = buildDeletionPreview({
     sessionIds: ["root1", "sub1", "root2", "root1", "../bad"],
     byId,
-    pinned: { ids: new Set(["pinned-nonexistent"]), known: true },
+    pinned: { ids: new Set(["fork1"]), known: true },
     runningIds: new Set(),
   });
   assert.deepEqual(pv.expectedDeletedIds.sort(), ["root1", "root2", "side1", "sub1"].sort(), "side1 作为 sub1 的 side 子级被二级级联，fork1/rewind1 不级联");

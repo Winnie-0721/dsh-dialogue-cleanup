@@ -369,6 +369,13 @@ test("删除后侧栏刷新：真实执行确认弹窗 run() 会调用官方客�
   let definition = null; let refreshCalls = 0;
   const fakeWin = { __ModuleLoader__: { load: (d) => { definition = d; } } };
   new Function("window", "require", "fetch", "document", "URLSearchParams", src)(fakeWin, () => ReactStub, async (url, init) => {
+    if (String(url).endsWith("/preview")) {
+      return { status: 200, json: async () => ({ ok: true, value: {
+        roots: ["del-a"], rootCount: 1, totalCount: 2, descendantCount: 1,
+        descendants: [{ sessionId: "del-a-sub", viaRoot: "del-a", origin: "side" }],
+        pinnedDescendants: [], nonCascadeChildren: [], skipped: [],
+      } }) };
+    }
     if (String(url).endsWith("/delete") && init?.method === "POST") {
       return { status: 200, json: async () => ({ ok: true, value: { sessionId: "del-a", deletedIds: ["del-a", "del-a-sub"], deletedCount: 2, cacheFiles: 1, audit: { ok: true, path: "C:\logs\a.jsonl" } } }) };
     }
@@ -391,13 +398,18 @@ test("删除后侧栏刷新：真实执行确认弹窗 run() 会调用官方客�
   const item = menuDef.resolve({ sessionId: "del-a", displayTitle: "标题A" }).find((m) => m.id === "dialogue-cleanup.delete");
   item.run();
   const Dialog = entries.find((e) => e.o.name === "shell.overlay").comp;
-  // 渲染一次取到 footer 的「永久删除」按钮，触发其 onClick（run 内部自带 async）
+  // 先执行首次渲染的副作用，等待预览返回，再点击已解禁的按钮。
   const findButtons = (n, acc = []) => { if (!n || typeof n !== "object") return acc; if (Array.isArray(n)) { n.forEach((x) => findButtons(x, acc)); return acc; } if (n.type === "button") acc.push(n); findButtons(n.children, acc); return acc; };
   hookIdx = 0; effects.length = 0;
-  let tree = Dialog({});
+  Dialog({});
+  const cleanups = effects.map(({ fn }) => fn());
+  await new Promise((resolve) => setImmediate(resolve));
+  hookIdx = 0;
+  const tree = Dialog({});
   const okBtn = findButtons(tree).find((b) => typeof b.props?.className === "string" && b.props.className.includes("dscc-btn-danger"));
   assert.ok(okBtn, "确认框必须有「永久删除」按钮");
-  okBtn.props.onClick();
-  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(okBtn.props.disabled, false);
+  await okBtn.props.onClick();
+  for (const cleanup of cleanups) cleanup?.();
   assert.ok(refreshCalls >= 1, "删除成功后必须至少调用一次官方 sessions.refresh()，实际调用次数=" + refreshCalls);
 });

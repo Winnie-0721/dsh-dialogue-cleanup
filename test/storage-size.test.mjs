@@ -6,6 +6,8 @@ import assert from "node:assert/strict";
 import { createService } from "../lib/service.js";
 import { resolveConfig } from "../lib/config.js";
 
+import { createSizeReader } from "../lib/session-sizes.js";
+
 const IDS = ["small", "big", "zero", "page2-big", "unknown-s"];
 
 function makeEnv({ persistence, withStat = false, ids = IDS } = {}) {
@@ -187,4 +189,58 @@ test("CLEAN-04 空结果跳过读取，负值、非数字与非整数字节保�
   assert.equal(all.value.sizes.unknownCount, IDS.length);
   assert.equal(all.value.sizes.supported, false);
   assert.equal(all.value.sizes.measuredCount, 0);
+});
+
+test("大小查询超时不阻塞普通列表，批量读取挂起时仍返回完整分页且下一次可恢复", { timeout: 4000 }, async () => {
+  let calls = 0, signal;
+  const { svc } = makeEnv({ persistence: {
+    list(options) {
+      signal = options.signal;
+      if (++calls === 1) return new Promise(() => {});
+      return [{ header: { id: "big" }, sizeBytes: 99 }];
+    },
+  } });
+  const sorted = svc.listSessions({ kind: "all", sort: "size", pageSize: 2 });
+  await new Promise((resolve) => setImmediate(resolve));
+  const regular = await svc.listSessions({ kind: "all" });
+  assert.equal(regular.value.total, IDS.length);
+  assert.equal(regular.value.sizes.requested, false);
+  assert.equal(signal.aborted, false);
+  const { value } = await sorted;
+  assert.equal(signal.aborted, true);
+  assert.equal(value.sizes.timedOut, true);
+  assert.equal(value.sizes.unknownCount, 2);
+  assert.equal(value.total, IDS.length);
+  assert.deepEqual(value.items.map((row) => row.sizeBytes), [null, null]);
+  const recovered = await svc.listSessions({ kind: "all", includeSize: true });
+  assert.equal(recovered.value.sizes.knownTotalBytes, 99);
+  assert.equal(calls, 2);
+});
+
+test("并发统计共用超时预算，保留已知零字节、停止排队并丢弃迟到结果", { timeout: 2000 }, async () => {
+  const calls = [];
+  let complete;
+  const stalled = new Promise((resolve) => { complete = resolve; });
+  const persistence = {
+    async list() { return [{ header: { id: "s0" }, sizeBytes: 0 }]; },
+    stat(id, { signal }) {
+      calls.push({ id, signal });
+      return stalled;
+    },
+  };
+  const reader = createSizeReader({ get: () => persistence }, 80);
+  const rows = Array.from({ length: 100 }, (_, i) => ({ sessionId: "s" + i }));
+  const [page, sort] = await Promise.all([reader.read(rows.slice(0, 50)), reader.read(rows)]);
+  assert.equal(page.timedOut, true);
+  assert.equal(sort.timedOut, true);
+  assert.deepEqual([...page.byId], [["s0", 0]]);
+  assert.equal(calls.length, 16);
+  assert.ok(calls.every(({ signal }) => signal.aborted));
+  complete({ sizeBytes: 123 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.length, 16);
+  assert.deepEqual([...sort.byId], [["s0", 0]]);
+  const next = await reader.read(rows.slice(0, 2));
+  assert.equal(next.byId.get("s1"), 123);
+  assert.equal(next.timedOut, false);
 });

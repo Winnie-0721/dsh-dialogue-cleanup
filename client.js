@@ -95,6 +95,7 @@ window.__ModuleLoader__.load({
         "panel.sizeSummary": "已测 {measured} 条 · 未知 {unknown} 条",
         "panel.sizeUnknown": "（另有 {count} 条未知）",
         "panel.sizeMissing": "日志大小未知",
+        "panel.sizeTimeout": "统计超时，未读到的大小显示为未知",
         "panel.sizeUnavailable": "当前后端未提供日志大小",
         "panel.sortCreated": "创建时间",
         "panel.refresh": "刷新",
@@ -149,12 +150,12 @@ window.__ModuleLoader__.load({
         "preview.summary": "预计删除 {total} 条（根会话 {roots} 条，连带 {desc} 条）",
         "preview.rootsLabel": "根会话",
         "preview.descTitle": "连带删除的子代理与侧边对话",
-        "preview.skippedTitle": "以下 {count} 项将被跳过（不会删除）：",
+        "preview.skippedTitle": "以下 {count} 项不单独删除",
         "preview.nonCascadeNote": "另有 {count} 个普通分支 / fork 关联这些会话，按官方规则不会被连带删除。",
         "preview.pinnedDescNote": "注意：级联后代中包含 {count} 个已置顶的子会话（随父会话删除）。",
         "preview.nonAtomic": "以上为当前预览，确认时将重新计算删除范围。",
         "preview.empty": "没有可删除的有效目标（全部已被保护规则跳过）。",
-        "error.pinned": "该会话已置顶，受保护不可删除。",
+        "error.pinned": "删除范围包含受保护的置顶会话。",
         "error.pinned-unavailable": "无法确认置顶保护状态，已保护性拒绝删除。",
         "panel.archivedHint": "归档会话仍保存在磁盘上；删除才是真正的销毁。",
         "panel.archivedHide": "隐藏已归档",
@@ -262,6 +263,7 @@ window.__ModuleLoader__.load({
         "panel.sizeSummary": "{measured} measured · {unknown} unknown",
         "panel.sizeUnknown": " (+{count} unknown)",
         "panel.sizeMissing": "Unknown log size",
+        "panel.sizeTimeout": "Size check timed out. Unread sizes are unknown.",
         "panel.sizeUnavailable": "Log sizes unavailable on this backend",
         "panel.sortCreated": "Created",
         "panel.refresh": "Refresh",
@@ -316,12 +318,12 @@ window.__ModuleLoader__.load({
         "preview.summary": "Expected deletion: {total} total ({roots} root + {desc} descendants)",
         "preview.rootsLabel": "Root sessions",
         "preview.descTitle": "Expected cascade descendants (subagents / side chats)",
-        "preview.skippedTitle": "Skipped {count} item(s) (will NOT be deleted):",
+        "preview.skippedTitle": "{count} item(s) excluded as separate targets",
         "preview.nonCascadeNote": "{count} related regular branch(es)/fork(s) are not cascade-deleted per official rules.",
         "preview.pinnedDescNote": "Note: cascade includes {count} pinned sub-session(s) that belong to the parent.",
         "preview.nonAtomic": "Note: preview reflects a current snapshot; the official protocol recomputes the set on execution.",
         "preview.empty": "No valid targets to delete (all skipped by protection rules).",
-        "error.pinned": "This session is pinned and protected from deletion.",
+        "error.pinned": "Deletion would affect a protected pinned session.",
         "error.pinned-unavailable": "Pin state could not be verified; deletion refused as a precaution.",
         "panel.archivedHint": "Archived sessions are still on disk; deleting is what actually destroys them.",
         "panel.archivedHide": "Hide archived",
@@ -535,21 +537,27 @@ window.__ModuleLoader__.load({
      * 删除完成后同步侧栏 + 面板。删除可能刚结束、宿主写入锁与派生索引仍在收尾，
      * 若 refresh 后仍有目标行残留，做一次短延迟复核刷新（只调官方 refresh，不改私有 store）。
      */
-    function syncAfterDelete(deletedIds) {
+    async function syncAfterDelete(deletedIds, timeoutMs) {
       const targetIds = Array.isArray(deletedIds) ? deletedIds.filter((id) => typeof id === "string" && id !== "") : [];
       const runSync = async (attempt) => {
         const ok = await refreshHostSessions();
-        if (!ok) return;
-        if (attempt >= 2 || targetIds.length === 0) return;
+        if (!ok || targetIds.length === 0) return ok;
         const snap = sessionsService?.list?.getSnapshot?.();
         const byId = snap?.byId ?? {};
         const lingering = targetIds.some((id) => Object.prototype.hasOwnProperty.call(byId, id) && !byId[id]?.retainedBy?.mainView);
-        if (lingering) {
-          await new Promise((resolve) => setTimeout(resolve, 600));
-          return runSync(attempt + 1);
-        }
+        if (!lingering || attempt >= 2) return !lingering;
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        return runSync(attempt + 1);
       };
-      return runSync(1);
+      let timer;
+      try {
+        const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(false), timeoutMs); });
+        return await Promise.race([runSync(1), timeout]);
+      } catch {
+        return false;
+      } finally {
+        clearTimeout(timer);
+      }
     }
 
     function useReloadSignal() {
@@ -1535,13 +1543,17 @@ window.__ModuleLoader__.load({
     }
 
     // 预览是确认删除的前提。缺字段或数目不一致时提供重试，避免渲染异常或误放行。
-    function validPreview(value) {
-      return Array.isArray(value?.roots) && value.rootCount === value.roots.length &&
+    function validPreview(value, requestedIds) {
+      if (!Array.isArray(value?.roots) || value.rootCount !== value.roots.length) return false;
+      const requested = new Set(requestedIds);
+      const roots = new Set(value.roots);
+      return roots.size === value.rootCount &&
+        value.roots.every((id) => typeof id === "string" && id !== "" && requested.has(id)) &&
         Array.isArray(value.descendants) && value.descendantCount === value.descendants.length &&
         value.totalCount === value.rootCount + value.descendantCount &&
-        value.descendants.every((row) => typeof row?.sessionId === "string") &&
+        value.descendants.every((row) => typeof row?.sessionId === "string" && !roots.has(row.sessionId)) &&
         Array.isArray(value.pinnedDescendants) && Array.isArray(value.nonCascadeChildren) &&
-        Array.isArray(value.skipped) && value.skipped.every((row) => typeof row?.reason === "string");
+        Array.isArray(value.skipped) && value.skipped.every((row) => typeof row?.reason === "string" && !roots.has(row.sessionId));
     }
 
     async function requestPreview(sessionIds, controller) {
@@ -1554,7 +1566,7 @@ window.__ModuleLoader__.load({
           body: JSON.stringify({ sessionIds }),
         });
         const body = await response.json();
-        if (typeof body?.ok !== "boolean" || (body.ok && (!validPreview(body.value) || response.ok === false))) {
+        if (typeof body?.ok !== "boolean" || (body.ok && (!validPreview(body.value, sessionIds) || response.ok === false))) {
           return { ok: false, error: { code: "badResponse", message: `HTTP ${response.status}` } };
         }
         return body;
@@ -1822,8 +1834,10 @@ window.__ModuleLoader__.load({
       if (state === null) return null;
 
       const run = async () => {
-        const ids =
-          Array.isArray(state.bulkIds) && state.bulkIds.length > 0 ? state.bulkIds : [state.sessionId];
+        // 只提交当前弹窗已确认的根。跳过项即使在确认前恢复可删，也不能重新进入请求。
+        if (dialog !== state || state.busy || state.preview?.status !== "ready") return;
+        const ids = state.preview.value.roots;
+        if (ids.length === 0) return;
         setDialog({ ...state, busy: true, error: null, result: null });
 
         // 单条：走单个端点，信息最具体。
@@ -1831,8 +1845,7 @@ window.__ModuleLoader__.load({
           const only = await requestDelete(ids[0]);
           if (only.ok === true) {
             const val = only.value ?? {};
-            const syncPromise = syncAfterDelete(val.deletedIds ?? [val.sessionId ?? ids[0]]);
-            const synced = await Promise.race([syncPromise, new Promise((r) => setTimeout(() => r(false), 2500))]);
+            const synced = await syncAfterDelete(val.deletedIds ?? [val.sessionId ?? ids[0]], 2500);
             setDialog({ ...state, busy: false, result: { ...val, sidebarSynced: synced }, error: null });
           } else {
             setDialog({ ...state, busy: false, result: null, error: only.error ?? { code: "internal" } });
@@ -1847,8 +1860,7 @@ window.__ModuleLoader__.load({
           const value = body.value ?? {};
           const outcomes = Array.isArray(value.outcomes) ? value.outcomes : [];
           const deletedIds = outcomes.flatMap((o) => (Array.isArray(o.value?.deletedIds) ? o.value.deletedIds : (o.outcome === "deleted" ? [o.sessionId] : [])));
-          const syncPromise = syncAfterDelete(deletedIds);
-          const synced = await Promise.race([syncPromise, new Promise((r) => setTimeout(() => r(false), 4000))]);
+          const synced = await syncAfterDelete(deletedIds, 4000);
           setDialog({
             ...state,
             busy: false,
@@ -2029,7 +2041,7 @@ window.__ModuleLoader__.load({
             h(
               "p",
               { key: "subject" },
-              h("span", null, `${t("confirm.body", { title: "" })}`),
+              isBulk || pv?.rootCount === 0 ? null : h("span", null, t("confirm.body", { title: "" })),
               h("span", { className: "dscc-subject" }, state.displayTitle || state.sessionId),
             ),
             // CLEAN-03 级联影响预览：只展示服务端按官方 origin 规则算出的结果
@@ -2301,6 +2313,7 @@ window.__ModuleLoader__.load({
         measuredCount > 0
           ? h("strong", null, t("panel.sizePage", { bytes: formatBytes(knownTotalBytes) }))
           : null,
+        sizes.timedOut ? h("span", null, t("panel.sizeTimeout")) : null,
         h("span", null, sizes.supported === false
           ? t("panel.sizeUnavailable")
           : t("panel.sizeSummary", { measured: measuredCount, unknown: unknownCount })),

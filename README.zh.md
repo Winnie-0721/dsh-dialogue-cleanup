@@ -5,13 +5,14 @@
   <a href="https://www.npmjs.com/package/dsh-dialogue-cleanup"><img alt="npm downloads" src="https://img.shields.io/npm/dt/dsh-dialogue-cleanup" /></a>
   <a href="https://github.com/Winnie-0721/dsh-dialogue-cleanup/releases/latest"><img alt="GitHub release" src="https://img.shields.io/github/v/release/Winnie-0721/dsh-dialogue-cleanup" /></a>
   <a href="https://github.com/Winnie-0721/dsh-dialogue-cleanup/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Winnie-0721/dsh-dialogue-cleanup" /></a>
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg" /></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/Winnie-0721/dsh-dialogue-cleanup?label=License&amp;color=yellow" /></a>
   <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="DeepSeek Harness 0.4.0-0 ~ 0.5.0-0" src="https://img.shields.io/badge/DeepSeek%20Harness-%3E%3D0.4.0--0%20%3C0.5.0--0-blue" /></a>
 </p>
 
 <p align="center">
   <a href="https://dsh-plugin.org/plugins/winnie-0721/dsh-dialogue-cleanup"><img alt="dsh-plugin.org 收录" src="https://dsh-plugin.org/badges/listed.svg" /></a>
   <a href="https://awesome-dsh-plugin.com/p/Winnie-0721/dsh-dialogue-cleanup/"><img alt="awesome · DSH plugin" src="https://awesome-dsh-plugin.com/badge.svg" /></a>
+  <a href="https://www.dsh.so/artifact/dsh-dialogue-cleanup/?ref=badge"><img alt="dsh.so risk" src="https://cdn.dsh.so/badge/dsh-dialogue-cleanup.svg" /></a>
 </p>
 
 <p align="center"><a href="./README.md">English</a> · <strong>简体中文</strong></p>
@@ -57,6 +58,7 @@
 | **快捷清理预设** | 6 个一键预设（空会话、当前项目已归档、已归档 ≥30/≥90 天、未活动 ≥30/≥90 天）只切候选视图、绝不自动勾选；切换预设清空勾选，手动改筛选或搜索显式退出预设。 |
 | **清爽筛选工具栏** | 顶部搜索（标题 / ID / 路径）+ 项目下拉 + 可折叠「筛选」面板（状态、类型、归档、空会话[含实时隐藏条数]、置顶），平时不占版面。 |
 | **存储占用查看** | 开启「统计占用」或按「占用最大」排序即可查看持久化日志的物理大小（`sizeBytes`）。默认列表零额外读取；未知大小显示 `—`（绝不伪造 `0`）并排在最后。 |
+| **侧栏保持同步** | 删除完成后客户端调用官方 `sessions.refresh()` 并刷新本插件面板，消除侧栏「未分组」下的幽灵行。 |
 | **结果如实与审计留痕** | 报告真实删除数（含级联）、清理的投影缓存条目数与审计状态。批量结果区分 `complete` / `degraded` / `noop` / `retry[]`，绝不把部分失败说成完整成功。 |
 
 ## 界面速览
@@ -89,7 +91,7 @@
 
 插件优先通过 `sessionPersistence.list()` 批量读取元数据。缺失的大小通过 `stat()` 补查，
 普通查看仅补查本页，按大小排序则补查全部匹配项。同一快照最多并发补查 16 条，
-15 秒内可复用，刷新或删除后失效。仅支持逐条查询的后端首次按大小排序可能较慢。
+15 秒内可复用，刷新或删除后失效。批量读取、等待并发名额和逐条补查共用 1.5 秒。超时后保留已知大小，其余显示为未知，`sizes.timedOut` 为 `true`。下次统计会重新查询。
 
 <p align="center"><img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/sizes.png" alt="大小统计列与按占用最大排序界面" width="780" /></p>
 
@@ -102,7 +104,7 @@
 
 ### 5. 批量删除确认
 
-一次请求提交 `sessionIds`，先展示整批预计级联范围，并明确提示「断开浏览器连接不会中止服务端已开始的批次」——不编造假的逐条进度条。
+确认时只提交预览中的 `roots`。跳过项即使恢复可删也不会另行提交，已被父会话覆盖的子会话只随父级联。断开浏览器连接不会中止服务端已开始的批次。
 
 <p align="center"><img src="https://raw.githubusercontent.com/Winnie-0721/dsh-dialogue-cleanup/main/docs/assets/bulk-confirm.png" alt="批量删除确认框" width="560" /></p>
 
@@ -137,8 +139,8 @@ dsh plugin --profile web add dsh-dialogue-cleanup
 ### 删除流水线
 
 1. **权限与输入检查** —— owner Peer、同源校验、Content-Type、JSON 对象形状、体积上限与删除限流。
-2. **置顶保护** —— 实时读取 `pinnedSessionIds`：置顶目标返回 `pinned`，置顶状态读不到返回 `pinned-unavailable`，均不调官方删除。
-3. **运行态检查** —— `requireIdleSession: true`（默认）时拒绝运行中会话（`refused`）与状态不可知会话（`probe-unavailable`）。
+2. **运行态检查** —— `requireIdleSession: true`（默认）时拒绝运行中会话（`refused`）与状态不可知会话（`probe-unavailable`）。
+3. **置顶保护** —— 每次删除前复检置顶集合。根或级联后代已置顶时返回 `pinned`。无法核实置顶状态或所需谱系时返回 `pinned-unavailable`。两者都不会调用官方删除。
 4. **官方 `workspaceRegistry.deleteSession`** —— 完成谱系与后端能力检查、级联收集、`workspace/session-stop` 释放、跨进程写锁预留、先子后根删除与注册表清理。
 5. **投影缓存清理** —— 优先调已打开的 `session_projcache` 域表 `deleteMany`（不可用时走带路径/符号链接守卫的文件回退）。批量在循环结束后按 `deletedIds` 并集合并清理一次，**先清缓存再算汇总计数**（防止误报 `allComplete`）。
 6. **审计与侧栏同步** —— 向 `<DSH_HOME>/logs/dialogue-cleanup.jsonl` 追加精简 JSONL（审计失败只标 `partial/degraded`，不回滚删除也不谎报），客户端调官方 `sessions.refresh()` 更新侧栏。
@@ -167,7 +169,9 @@ dsh plugin --profile web add dsh-dialogue-cleanup
 | `POST` | `/preview` | `{ sessionIds: [...] }`（1–200）或 `{ sessionId }` | 只读级联预览：不扣删除限流配额、不写审计、不调 `deleteSession`。返回 `roots`、`rootCount`、`descendantCount`、`totalCount`、`descendants`、`nonCascadeChildren`、`skipped` 和 `nonAtomic: true`。 |
 | `GET` | `/status` | — | 插件版本、能力探测、配置、运行路径与审计状态。 |
 
-**`titleState` 与级联规则**：`titleState` 区分 `ready` / `blank`（从未有用户消息）/ `empty`（宿主确认无标题）/ `unread`（预算外或读取失败，可重试）；
+### `titleState` 与级联规则
+
+`titleState` 区分 `ready` / `blank`（从未有用户消息）/ `empty`（宿主确认无标题）/ `unread`（预算外或读取失败，可重试）；
 只有 `empty` 与 `unread` 行显示原始会话 ID。级联判定严格对齐官方 `origin`：只有 `subagent` 和 `side` 算后代，
 普通 fork（有 `parentSession` 但无 `subagent`/`side` origin）归为 `main` 并带 `forkLineage: true`，在预览里列入「不连带删除」。
 
@@ -185,7 +189,7 @@ dsh plugin --profile web add dsh-dialogue-cleanup
 | `auditRotateKeep` | `3` | 保留的 `.1` … `.N` 历史份数 |
 | `rateLimitPerMinute` | `60` | 每分钟删除请求上限（一次批量算一次），`0` 不限 |
 | `requireIdleSession` | `true` | 本地运行态安全阀；关掉后由官方 `workspace/session-stop` 负责释放 |
-| `protectPinned` | `true` | 置顶根保护；置顶状态不可读时也保守拒绝 |
+| `protectPinned` | `true` | 保护置顶根和置顶级联后代，无法核实时拒绝删除 |
 | `matchAlternateIdSpelling` | `true` | 带守卫地探测投影缓存的另一种 `session-` 拼写 |
 | `removeProjectionCache` | `true` | 官方删除后补删投影缓存 |
 | `titleCacheTtlMs` | `300000` | 标题折叠缓存 TTL（毫秒），`0` 关闭跨请求缓存 |
@@ -200,7 +204,7 @@ dsh plugin --profile web add dsh-dialogue-cleanup
 
 - **依赖官方删除协议**：宿主若没有 `workspaceRegistry.deleteSession`，插件返回 `cleanup-unavailable`，不会回退手删目录；声明不支持删除的后端（如 SQLite 共享历史段）返回 `unsupported-backend`。
 - **预览非跨进程原子快照**：`/preview` 反映当前时刻的快照，真正执行时官方 `deleteSession` 会重新计算删除集合，弹窗里会明确提示这一点。
-- **置顶保护只针对根**：未置顶的父会话可以连同已置顶的子代理一起删除（子会话归宿随父），级联里若含置顶的子会话会在预览中提示。
+- **置顶保护覆盖多级子代理和侧边对话**。普通分叉和回退分支不会随父删除，在这些分支上置顶不会阻止父会话删除。显式关闭 `protectPinned` 后，预览会提示哪些置顶子会话将被连带删除。
 - **大小统计只是日志体积，不等于释放空间**：`sizeBytes` 来自持久化日志物理大小（不含投影缓存与附件），带 15 秒短缓存并在删除后失效。不支持大小的后端或未落盘会话显示 `—`（未知），绝不用 `0` 冒充。
 - **没有回收站或一键撤销**：删除是物理删除。可逆的整理请先用官方侧栏的「归档」；插件刻意不做私有回收站。
 - **截图固定浅色主题**：截图来自真实组件与真实 CSS + 演示数据，不是运行中 GUI 的照片。
@@ -227,7 +231,7 @@ pwsh -File scripts/release.ps1 -LocalOnly
 node scripts/render-shot.mjs
 ```
 
-截至本文编写，本地测试套件为 **23 个文件、343 条测试**。
+截至本文编写，本地测试套件为 **23 个文件、350 条测试**。
 CI（`.github/workflows/ci.yml`）在 Windows / Ubuntu 和 Node 22 / 24 矩阵上运行，断言
 `MIN_TESTS=260`、`MIN_TEST_FILES=20`、纯 LF 行尾（`test/eol.test.mjs`），并配有独立的
 `mutation`（变异）与 `official-protocol`（官方协议隔离验收）任务。

@@ -140,7 +140,7 @@ const MUTANTS = [
   ["S-SYM 审计允许写入符号链接目标文件", ["if (st.isSymbolicLink()) return \"auditPath must not be a symbolic link or junction\";", "if (false) return \"auditPath must not be a symbolic link or junction\";"], "audit"],
   // ── CLEAN-02 / CLEAN-03 新防线 ──
   ["P1 服务端跳过置顶检查", ["if (pinned.ids.has(sessionId)) {", "if (false) {"], "service"],
-  ["P2 置顶不可读时不拒绝", ["if (!pinned.known) {", "if (false) {"], "service"],
+  ["P2 置顶不可读时不拒绝", ["if (protectedParents === null) {", "if (false) {"], "service"],
   ["P3 级联把普通 fork 也算入后代", ['  return header?.origin === "subagent" || header?.origin === "side";', '  return true;'], "preview"],
   ["P4 预览把父子同选重复算根（不收缩极大根）", ["const finalRoots = eligibleRoots.filter((r) => !coveredBy.has(r));", "const finalRoots = eligibleRoots;"], "preview"],
   ["P5 预览加载中/失败时仍允许确认删除", ["const confirmBlocked = state.busy === true || previewLoading || previewFailed || (pv !== null && pv.rootCount === 0);", "const confirmBlocked = state.busy === true;"], "client"],
@@ -159,10 +159,14 @@ const MUTANTS = [
   ["SZ3 大小排序方向错误", ["if (sa !== sb) return sb - sa;", "if (sa !== sb) return sa - sb;"], "sizes"],
   ["SZ4 前端未显示大小列", ["busy, showSize, maxBytes,", "busy, showSize: false, maxBytes,"], "client"],
   ["PV-CANCEL 预览依赖混入请求状态导致自取消并重复请求", ["}, [previewTarget, previewRetryTick]);", "}, [previewTarget, previewRetryTick, state?.preview === undefined]);"], "client"],
-  ["PV-INVALID 无有效预览也放行确认", ["!validPreview(body.value)", "false"], "client"],
+  ["PV-INVALID 无有效预览也放行确认", ["!validPreview(body.value, sessionIds)", "false"], "client"],
+  ["PV-ROOTS 提交预览前的原始勾选项", ["const ids = state.preview.value.roots;", "const ids = state.bulkIds ?? [state.sessionId];"], "client"],
+  ["P6 跳过删除前的置顶后代复检", ["if (protectedParents.has(sessionId)) {", "if (false) {"], "service"],
+  ["P7 仅保护置顶直接子会话", ["header = byId.get(parent);", "break;"], "preview"],
   ["SZ5 页面统计误读全部候选", ["sizeReader.read(slice)", "sizeReader.read(matches)"], "sizes"],
   ["SZ6 批量结果缺大小时不补查", ["if (canStat) {", "if (canStat && !byId.size) {"], "sizeReader"],
   ["SZ7 多页并发失去上限", ["pending.size >= STAT_CONCURRENCY", "false"], "sizeReader"],
+  ["SZ9 超时后仍写入迟到结果", ["if (!signal.aborted) byId.set(id, bytes);", "byId.set(id, bytes);"], "sizeReader"],
   ["SZ8 未知大小被显示为零", ['if (!validSize(bytes)) return "—";', 'if (!validSize(bytes)) return "0 B";']],
 ];
 

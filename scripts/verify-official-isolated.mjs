@@ -323,6 +323,13 @@ try {
     const pv = await s.service.previewSession({ sessionIds: ['root-c', 'pin-keep'] });
     ok('CLEAN-03 宿主级：预览精确包含 subagent 后代、排除普通 fork 与置顶根，且不执行删除',
       pv.ok === true && pv.value.expectedDeletedIds.join(',') === 'root-c,sub-c' && pv.value.nonCascadeChildren.some((c) => c.sessionId === 'fork-c') && pv.value.skipped.some((k) => k.sessionId === 'pin-keep' && k.code === 'pinned') && s.officialDeleteCalls.length === 0 && s.stored.has('root-c'), JSON.stringify(pv.value?.expectedDeletedIds));
+    pinned.add('sub-c');
+    const blocked = await s.service.deleteSession('root-c');
+    const updated = await s.service.previewSession({ sessionIds: ['root-c'] });
+    ok('CLEAN-02 宿主级：预览后置顶子代理会阻止父删除并保留整棵会话树',
+      blocked.error?.code === 'pinned' && updated.value?.rootCount === 0 &&
+      s.officialDeleteCalls.length === 0 && s.stored.has('root-c') && s.stored.has('sub-c'),
+      JSON.stringify(blocked.error));
   }
 } finally {
   fs.rmSync(tmpRoot2, { recursive: true, force: true });

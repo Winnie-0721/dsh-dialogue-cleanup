@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Dialogue Cleanup",
-    "description": "Delete DeepSeek Harness sessions from the running Web UI, one at a time or in bulk, through the official workspaceRegistry.deleteSession protocol: stop attached agents and tasks, remove descendant sessions, respect cross-process write locks, and clean up registry references and projection caches.",
+    "description": "Delete DeepSeek Harness sessions safely from the running Web UI: in Settings → Dialogue Cleanup, use quick presets, filters and Show size to find candidates, preview the cascade impact, then delete in bulk; the sidebar session ... menu deletes a single session. Deletion uses the official workspaceRegistry.deleteSession protocol, protects pinned and running sessions by default, and cannot be undone.",
     "detail": "docs/DETAIL.md"
   }
 }

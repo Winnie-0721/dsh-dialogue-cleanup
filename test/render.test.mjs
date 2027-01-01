@@ -1729,7 +1729,7 @@ test("CLEAN-04 统计占用开关、分页、大小排序与已选日志汇总",
         ok: true, value: {
           total: 53, page: { page: Number(query.get("page")), pageSize: 50, pages: 2 }, items,
           sizes: on
-            ? { supported: true, requested: true, measuredCount: 2, unknownCount: 1, knownTotalBytes: bytes }
+            ? { supported: true, requested: true, timedOut: query.get("sort") === "size", measuredCount: 2, unknownCount: 1, knownTotalBytes: bytes }
             : { requested: false },
         },
       }),
@@ -1772,6 +1772,7 @@ test("CLEAN-04 统计占用开关、分页、大小排序与已选日志汇总",
   assert.equal(requests.at(-1).get("includeSize"), "true");
   assert.equal(requests.at(-1).get("page"), "1");
   assert.equal(find("dscc-row-size").length, 3);
+  assert.match(collectText(find("dscc-panel-size-summary")).join(""), /统计超时/);
   toggle();
   find = await settle();
   assert.equal(requests.at(-1).get("sort"), "activity");
@@ -1921,4 +1922,71 @@ test("级联预览：关闭后重开同一会话必须刷新，迟到响应不�
   assert.ok(find("dscc-btn-small").some((node) => collectText(node).includes("重新核对预览")));
   assert.ok(requests.every(({ url, ids }) => url.endsWith("/preview") && ids.length === 1 && ids[0] === "session-abc"));
   app.applyCleanups();
+});
+
+test("删除确认只发送预览根，跳过项和被覆盖的子会话不会再次提交", async () => {
+  for (const roots of [["parent"], ["parent", "other"]]) {
+    const ids = [...roots, "child", "busy"];
+    const deletes = [];
+    const previews = [];
+    const app = boot({ fetchImpl: async (url, init) => {
+      if (url.endsWith("/delete")) {
+        deletes.push(JSON.parse(init.body));
+        return { status: 409, json: async () => ({ ok: false, error: { code: "refused" } }) };
+      }
+      if (url.endsWith("/preview")) {
+        previews.push(JSON.parse(init.body).sessionIds);
+        return { status: 200, json: async () => ({ ok: true, value: {
+          roots, rootCount: roots.length, totalCount: roots.length + 1, descendantCount: 1,
+          descendants: [{ sessionId: "child", viaRoot: "parent", origin: "side" }],
+          pinnedDescendants: [], nonCascadeChildren: [],
+          skipped: [
+            { sessionId: "busy", code: "refused", reason: "正在运行" },
+            { sessionId: "child", code: "covered-by-root", reason: "随父级联" },
+          ],
+        } }) };
+      }
+      return { status: 200, json: async () => ({ ok: true, value: {
+        total: ids.length, page: { page: 1, pageSize: 50, pages: 1 }, projects: [],
+        items: ids.map((sessionId) => ({ sessionId, title: sessionId, deletable: true })),
+      } }) };
+    } });
+    const panel = makePanelRenderer(app);
+    const overlay = makePanelRenderer(app, OVERLAY_SLOT);
+    panel();
+    await new Promise((resolve) => setImmediate(resolve));
+    panel()("dscc-select-page")[0].props.onClick();
+    panel()("dscc-btn-danger")[0].props.onClick();
+    overlay();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(previews, [ids]);
+    const confirm = overlay()("dscc-btn-danger")[0];
+    assert.equal(confirm.props.disabled, false);
+    await Promise.all([confirm.props.onClick(), confirm.props.onClick()]);
+    assert.deepEqual(deletes, [roots.length === 1 ? { sessionId: "parent" } : { sessionIds: roots }]);
+    app.applyCleanups();
+  }
+});
+
+test("未选中的根、重复根、与跳过项冲突或零根均禁止提交", async () => {
+  for (const roots of [["foreign"], ["a", "a"], ["a"], []]) {
+    const urls = [];
+    const app = boot({ fetchImpl: async (url) => {
+      urls.push(url);
+      return { status: 200, json: async () => ({ ok: true, value: {
+        roots, rootCount: roots.length, totalCount: roots.length, descendantCount: 0,
+        descendants: [], pinnedDescendants: [], nonCascadeChildren: [],
+        skipped: roots.length === 1 && roots[0] === "a" ? [{ sessionId: "a", reason: "跳过" }] : [],
+      } }) };
+    } });
+    app.triggerDelete("a", "A");
+    const render = makePanelRenderer(app, OVERLAY_SLOT);
+    render();
+    await new Promise((resolve) => setImmediate(resolve));
+    const confirm = render()("dscc-btn-danger")[0];
+    assert.equal(confirm.props.disabled, true);
+    await confirm.props.onClick();
+    assert.equal(urls.length, 1);
+    app.applyCleanups();
+  }
 });
