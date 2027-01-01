@@ -42,7 +42,7 @@ function makeHost({ records = [], workspaces = [], summaries = [], withRegistry 
     sessionController: { list: async () => ({ items: summaries }) },
   };
   if (withRegistry) {
-    services.workspaceRegistry = { list: () => workspaces };
+    services.workspaceRegistry = { pinnedSessionIds: [], list: () => workspaces };
   }
   const ctx = { logger: { warn() {}, debug() {}, info() {} }, get: (k) => services[k] };
   const audit = { record: async () => ({ ok: true, path: null }), enabled: false, path: null };

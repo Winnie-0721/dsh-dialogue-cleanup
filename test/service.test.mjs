@@ -29,7 +29,7 @@ function makeStrictCtx(services = {}) {
 
 function makeOfficialService({ deleteImpl, items = [], config = {}, audit = { record: async () => ({ ok: true, path: null }), enabled: false, path: null }, extra = {} } = {}) {
   const calls = [];
-  const workspaceRegistry = {
+  const workspaceRegistry = { pinnedSessionIds: [],
     ...(typeof deleteImpl === "function" ? {
       deleteSession: async (id) => { calls.push(id); return deleteImpl(id); },
     } : {}),
@@ -40,7 +40,7 @@ function makeOfficialService({ deleteImpl, items = [], config = {}, audit = { re
     agents: { get: () => undefined },
     workspaceRegistry,
   };
-  const ctx = { logger: { warn() {}, debug() {} }, get: (k) => services[k] };
+  const ctx = { pinnedSessionIds: [], logger: { warn() {}, debug() {} }, get: (k) => services[k] };
   return { service: createService(ctx, resolveConfig({ audit: false, ...config }), audit), calls, ctx };
 }
 
@@ -182,7 +182,7 @@ test("批量快照复用：传 runningSnapshot 时不重复调用 sessionControl
   let listCalls = 0;
   const services = {
     sessionController: { list: async () => { listCalls += 1; return { items: [] }; } },
-    workspaceRegistry: { deleteSession: async (id) => [id] },
+    workspaceRegistry: { pinnedSessionIds: [], deleteSession: async (id) => [id] },
   };
   const ctx = { logger: { warn() {}, debug() {} }, get: (k) => services[k] };
   const service = createService(ctx, resolveConfig({ audit: false }), { record: async () => ({ ok: true, path: null }) });
@@ -203,7 +203,7 @@ test("inspectRunning / judgeRunning / fetchRunningSnapshot 的公开运行态判
 });
 
 test("readArchivedSessionIds 优先读公开 archivedSessionIds getter，缺失时回退 storageDomain", () => {
-  const pub = readArchivedSessionIds({ get: (k) => k === "workspaceRegistry" ? { archivedSessionIds: ["a", "b"] } : undefined });
+  const pub = readArchivedSessionIds({ get: (k) => k === "workspaceRegistry" ? { pinnedSessionIds: [], archivedSessionIds: ["a", "b"] } : undefined });
   assert.equal(pub.known, true);
   assert.deepEqual([...pub.ids].sort(), ["a", "b"]);
 
@@ -296,7 +296,7 @@ test("SAFE-01：批内快照过期后重新探测，刚变 running 的会话被�
   const deleted = [];
   const services = {
     sessionController: { list: async () => { listCalls += 1; return { items: [{ sessionId: "late", running }] }; } },
-    workspaceRegistry: { deleteSession: async (id) => { deleted.push(id); return [id]; } },
+    workspaceRegistry: { pinnedSessionIds: [], deleteSession: async (id) => { deleted.push(id); return [id]; } },
   };
   const ctx = { logger: { warn() {}, debug() {} }, get: (k) => services[k] };
   const svc = createService(ctx, resolveConfig({ audit: false, requireIdleSession: true, runningProbeTtlMs: 1000 }), { record: async () => ({ ok: true, path: null }) });
@@ -315,7 +315,7 @@ test("SAFE-01：运行态状态不可知（sessionController 不可用且 agents
   const ctx = {
     logger: { warn() {}, debug() {} },
     get(k) {
-      if (k === "workspaceRegistry") return { deleteSession: async (id) => { deleted.push(id); return [id]; } };
+      if (k === "workspaceRegistry") return { pinnedSessionIds: [], deleteSession: async (id) => { deleted.push(id); return [id]; } };
       if (k === "agents") return { get() { throw new Error("agents unavailable"); } };
       return undefined;
     },
@@ -335,7 +335,7 @@ test("SAFE-01：requireIdleSession:false 时即使运行态不可知也交由官
   const ctx = {
     logger: { warn() {}, debug() {} },
     get(k) {
-      if (k === "workspaceRegistry") return { deleteSession: async (id) => { deleted.push(id); return [id]; } };
+      if (k === "workspaceRegistry") return { pinnedSessionIds: [], deleteSession: async (id) => { deleted.push(id); return [id]; } };
       return undefined;
     },
   };

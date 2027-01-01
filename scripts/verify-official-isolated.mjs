@@ -205,6 +205,12 @@ async function setup({ deleteCapable = true, lockIds = new Set(), runningIds = n
 
   const officialDeleteCalls = [];
   const registryObj = ctx.get('workspaceRegistry');
+  // 若场景配置了置顶 ID，用公开 getter 覆盖提供置顶集合
+  const pinnedHolder = extraConfig.__pinnedIds instanceof Set ? extraConfig.__pinnedIds : null;
+  if (pinnedHolder !== null) {
+    Object.defineProperty(registryObj, 'pinnedSessionIds', { get: () => [...pinnedHolder], configurable: true });
+    delete extraConfig.__pinnedIds;
+  }
   const origDelete = registryObj.deleteSession.bind(registryObj);
   registryObj.deleteSession = async (id) => { officialDeleteCalls.push(id); return origDelete(id); };
   const pluginCtx = {
@@ -301,6 +307,22 @@ try {
     const batchRes = await deleteBatch(s.service, ['cache-2'], { kind: 'verify' });
     ok('FIX-01 宿主级：批量投影缓存失败时 allComplete=false / degraded=1 / retry 不含已删会话',
       batchRes.allComplete === false && batchRes.complete === 0 && batchRes.degraded === 1 && batchRes.retry.length === 0 && batchRes.outcomes[0].value.partial === true, JSON.stringify({ allComplete: batchRes.allComplete, degraded: batchRes.degraded }));
+  }
+
+  // 8. Pinned protection + cascade preview against real registry & persistence
+  {
+    const pinned = new Set(['pin-keep']);
+    const s = await setup({ extraConfig: { __pinnedIds: pinned } });
+    s.seed('pin-keep');
+    s.seed('root-c', {});
+    s.seed('sub-c', { origin: 'subagent', parentSession: 'root-c' });
+    s.seed('fork-c', { parentSession: 'root-c' }); // origin 非 subagent/side，不级联
+    const rp = await s.service.deleteSession('pin-keep');
+    ok('CLEAN-02 宿主级：置顶会话拒绝删除、返回 pinned 且数据未动',
+      rp.ok === false && rp.error.code === 'pinned' && s.stored.has('pin-keep') && s.officialDeleteCalls.length === 0, JSON.stringify(rp.error));
+    const pv = await s.service.previewSession({ sessionIds: ['root-c', 'pin-keep'] });
+    ok('CLEAN-03 宿主级：预览精确包含 subagent 后代、排除普通 fork 与置顶根，且不执行删除',
+      pv.ok === true && pv.value.expectedDeletedIds.join(',') === 'root-c,sub-c' && pv.value.nonCascadeChildren.some((c) => c.sessionId === 'fork-c') && pv.value.skipped.some((k) => k.sessionId === 'pin-keep' && k.code === 'pinned') && s.officialDeleteCalls.length === 0 && s.stored.has('root-c'), JSON.stringify(pv.value?.expectedDeletedIds));
   }
 } finally {
   fs.rmSync(tmpRoot2, { recursive: true, force: true });

@@ -41,7 +41,7 @@
   "scripts": {
     "test": "node scripts/run-tests.mjs",
     "test:list": "node scripts/run-tests.mjs --list",
-    "check": "node --check lib/index.js && node --check lib/host.js && node --check lib/batch.js && node --check lib/session-list.js && node --check lib/config.js && node --check lib/artifacts.js && node --check lib/audit.js && node --check lib/service.js && node --check lib/http.js && node --check client.js && node --check scripts/verify-official-isolated.mjs && node --check scripts/run-isolated-official.mjs",
+    "check": "node --check lib/index.js && node --check lib/host.js && node --check lib/preview.js && node --check lib/batch.js && node --check lib/session-list.js && node --check lib/config.js && node --check lib/artifacts.js && node --check lib/audit.js && node --check lib/service.js && node --check lib/http.js && node --check client.js && node --check scripts/verify-official-isolated.mjs && node --check scripts/run-isolated-official.mjs",
     "bench:list": "node scripts/bench-list.mjs",
     "bench:real": "node scripts/bench-real-host.mjs",
     "verify:official": "node scripts/verify-official-isolated.mjs",

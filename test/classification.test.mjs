@@ -44,6 +44,7 @@ import { resolveConfig } from "../lib/config.js";
  */
 function makeHost({ records = [], summaries = [], corpusDown = false, summaryDown = false } = {}) {
   const services = {
+    workspaceRegistry: { pinnedSessionIds: [] },
     sessionQuery: {
       listSessions: async () => {
         if (corpusDown) throw new Error("corpus down");
@@ -135,16 +136,31 @@ test("分类：摘要行带 origin='subagent' 时，证据优先判为子代理�
   assert.deepEqual(idsOf(unknown), ["u1"], "没有证据的那条才是未知");
 });
 
-test("分类：摘要行只带 parentSessionId 也足以判为子代理", async () => {
+test("分类：只带 parentSessionId（无 subagent/side origin）不再误判为子代理（普通 fork 语义）", async () => {
+  // 官方 SessionOrigin = 'subagent' | 'side' | 'rewind'，普通 fork 的 origin 缺失；
+  // collectDeletionSet 只级联 origin 为 subagent/side 的节点，故仅有 parentSessionId 的行不能当子代理。
   const service = makeHost({
     corpusDown: true,
-    summaries: [summary("c1", { parentSessionId: "p1" })],
+    summaries: [summary("c1", { parentSessionId: "p1" }), summary("c2", { origin: "subagent", parentSessionId: "p1" }), summary("c3", { origin: "side", parentSessionId: "p1" })],
   });
 
   const sub = await service.listSessions({ kind: "subagent" });
-  assert.deepEqual(idsOf(sub), ["c1"], "有父会话即子代理（契约：子会话必须有直接父级）");
-  assert.equal(sub.value.items[0].parentSessionId, "p1");
-  assert.equal(sub.value.items[0].classificationSource, "summary");
+  assert.deepEqual(idsOf(sub).sort(), ["c2", "c3"], "只有 origin=subagent/side 才算子代理/侧边级联节点");
+  const unknown = await service.listSessions({ kind: "unknown" });
+  assert.deepEqual(idsOf(unknown), ["c1"], "摘要源非 corpus 且无明确 subagent origin 的行归为 unknown（避免误当主会话）");
+});
+
+test("分类：语料里的普通 fork（有 parentSession 无 origin）判为 main 并标 forkLineage，侧边对话 origin=side 归级联类", async () => {
+  const service = makeHost({
+    records: [record("f1", { parentSession: "root1" }), record("s-side", { origin: "side", parentSession: "root1" })],
+    summaries: [summary("f1", { parentSessionId: "root1" }), summary("s-side", { origin: "side", parentSessionId: "root1" })],
+  });
+  const res = await service.listSessions({ kind: "all" });
+  const byIdMap = byId(res);
+  assert.equal(byIdMap["f1"].classification, "main", "普通 fork 不是子代理");
+  assert.equal(byIdMap["f1"].forkLineage, true, "forkLineage 标记保留其父子来源供界面区分");
+  assert.equal(byIdMap["s-side"].classification, "subagent", "side 会话会被官方级联删除，归入级联子级分类");
+  assert.equal(byIdMap["s-side"].sidechat, true, "side 会话额外带 sidechat 标记供界面显示「侧边对话」");
 });
 
 // ───────────── ② 权威语料侧：无证据 ⇒ main（契约明确） ─────────────
@@ -165,10 +181,11 @@ test("分类：语料行没有任何子代理证据时判 main，来源记为 co
   assert.equal(result.value.kind.unknownTotal, 0);
 });
 
-test("分类：语料行的三项证据各自都能判出子代理", async () => {
+test("分类：只有 origin=subagent/side 判为子级，parentSession/delegationDepth 单独不构成级联子代理", async () => {
   const service = makeHost({
     records: [
       record("e-origin", { origin: "subagent" }),
+      record("e-side", { origin: "side", parentSession: "p0" }),
       record("e-parent", { parentSession: "p0" }),
       record("e-depth", { delegationDepth: 2 }),
       record("e-none"),
@@ -177,14 +194,15 @@ test("分类：语料行的三项证据各自都能判出子代理", async () =>
 
   const result = await service.listSessions({ kind: "all" });
   const rows = byId(result);
-  for (const id of ["e-origin", "e-parent", "e-depth"]) {
-    assert.equal(rows[id].classification, "subagent", `${id} 应判为子代理`);
+  for (const id of ["e-origin", "e-side"]) {
+    assert.equal(rows[id].classification, "subagent", `${id} 应判为级联子级`);
     assert.equal(rows[id].subagent, true);
-    assert.equal(rows[id].classificationSource, "corpus");
   }
-  assert.equal(rows["e-none"].classification, "main");
-  assert.equal(result.value.kind.subagentTotal, 3);
-  assert.equal(result.value.kind.mainTotal, 1);
+  for (const id of ["e-parent", "e-depth", "e-none"]) {
+    assert.equal(rows[id].classification, "main", `${id} 不能被官方级联删除，应判为独立会话`);
+  }
+  assert.equal(result.value.kind.subagentTotal, 2);
+  assert.equal(result.value.kind.mainTotal, 3);
   assert.equal(result.value.kind.unknownTotal, 0);
 });
 
@@ -272,7 +290,7 @@ test("分类：三类计数之和等于全库行数，且 kind.filter 如实回�
       record("m1"),
       record("m2"),
       record("s1", { origin: "subagent" }),
-      record("s2", { parentSession: "m1" }),
+      record("s2", { origin: "side", parentSession: "m1" }),
     ],
     summaries: [summary("m1"), summary("s1", { origin: "subagent" }), summary("ghost")],
   });

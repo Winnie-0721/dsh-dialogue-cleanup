@@ -12,11 +12,12 @@ const run = promisify(execFile);
 const root = fileURLToPath(new URL("..", import.meta.url));
 const targets = {
   client: ["client.js", ["client", "render"]],
-  service: ["lib/service.js", ["service", "fault-injection", "regression-audit-round2", "contract"]],
+  service: ["lib/service.js", ["service", "fault-injection", "regression-audit-round2", "contract", "pinned-preview"]],
   batch: ["lib/batch.js", ["batch-semantics"]],
   list: ["lib/session-list.js", ["contract", "perf-regression"]],
   artifacts: ["lib/artifacts.js", ["artifacts", "fault-injection", "transaction-boundary", "regression-audit-round2"]],
   audit: ["lib/audit.js", ["audit"]],
+  preview: ["lib/preview.js", ["pinned-preview"]],
 };
 
 const MUTANTS = [
@@ -134,6 +135,12 @@ const MUTANTS = [
   ["S-UNK 运行态不可知时仍然放行删除", ["(probe.running || probe.unknown === true)", "probe.running"], "service"],
   ["S-LINK 审计跳过符号链接/真实路径检查", ["if (unsafe) throw new Error(unsafe);", "void unsafe;"], "audit"],
   ["S-SYM 审计允许写入符号链接目标文件", ["if (st.isSymbolicLink()) return \"auditPath must not be a symbolic link or junction\";", "if (false) return \"auditPath must not be a symbolic link or junction\";"], "audit"],
+  // ── CLEAN-02 / CLEAN-03 新防线 ──
+  ["P1 服务端跳过置顶检查", ["if (pinned.ids.has(sessionId)) {", "if (false) {"], "service"],
+  ["P2 置顶不可读时不拒绝", ["if (!pinned.known) {", "if (false) {"], "service"],
+  ["P3 级联把普通 fork 也算入后代", ['  return header?.origin === "subagent" || header?.origin === "side";', '  return true;'], "preview"],
+  ["P4 预览把父子同选重复算根（不收缩极大根）", ["const finalRoots = eligibleRoots.filter((r) => !coveredBy.has(r));", "const finalRoots = eligibleRoots;"], "preview"],
+  ["P5 预览加载中/失败时仍允许确认删除", ["const confirmBlocked = state.busy === true || previewLoading || previewFailed || (pv !== null && pv.rootCount === 0);", "const confirmBlocked = state.busy === true;"], "client"],
 ];
 
 async function runSuite(cwd, tests) {

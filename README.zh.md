@@ -36,6 +36,8 @@
 - **一个不可逆操作，只实现一次。** 删除逻辑在宿主（`lib/service.js` 的 `deleteSession`），
   由两个薄适配层通向它 —— HTTP 契约与 slot UI —— 因此单条删除与批量删除**不可能各自漂移**。
 - **运行中的会话是「拒绝」，不是「猜」。** `deletable` 由宿主判定，UI 不去猜；宿主会拒的，界面根本不给选。
+- **置顶会话保护（CLEAN-02）。** 已置顶会话显示「置顶」徽标、不可在面板勾选；服务端删除前实时读取 `workspaceRegistry.pinnedSessionIds` 二次校验，置顶目标返回 `pinned`、置顶状态不可读返回 `pinned-unavailable`，绝不调用官方删除。保护只针对直接选中的根会话；未置顶的父会话仍可删除（其子代理随父级联）。如需关闭可设 `protectPinned: false`。
+- **删除前级联预览（CLEAN-03）。** 确认弹窗打开时调用只读 `POST /preview`，按官方 `collectDeletionSet` 规则（仅 `origin` 为 `subagent` 或 `side` 的后代级联，普通 fork 不级联）列出「根 N 条 + 后代 M 条」、明确跳过原因和不会被连带删除的普通分支。父子同选时收缩为极大根不重复删。预览失败或没有有效目标时，「永久删除」按钮保持禁用；预览本身不写审计、不执行删除，并如实提示执行时官方会重新计算集合。
 - **已归档默认仍然显示。** 归档**不等于**删除：归档会话照样占磁盘，默认藏起来恰好会藏掉你想清理的那些。
   （官方侧栏默认隐藏；这里是三选一 —— `隐藏已归档` / `全部对话` / `仅显示已归档`，且**默认显示已归档**。）
 - **空会话默认隐藏**（照官方侧栏）。空会话 = 从未收到过任何用户消息的会话：日志只有五个
@@ -211,6 +213,7 @@ DSH 0.3 的 `dsh-client-modules` 每次激活都会按 Schemastery 节点（`typ
 | `requireIdleSession` | `true` | 保守安全阀：开启时先拒绝运行中的会话；关闭后由官方删除协议负责停止与释放 |
 | `matchAlternateIdSpelling` | `true` | 带守卫地探测另一种 `session-` 拼写 |
 | `removeProjectionCache` | `true` | 同时删掉派生的投影缓存 |
+| `protectPinned` | `true` | 置顶保护：置顶会话拒绝删除且不可在面板勾选（需先在侧栏取消置顶）；置顶状态读不到时同样保守拒绝 |
 | `titleCacheTtlMs` | `300000` | 标题折叠缓存 TTL；`0` 关闭 |
 | `titleFetchConcurrency` | `8` | 折叠标题时的分片并发 |
 | `titleLimit` | `100` | 每页为未命中/过期行读盘取标题的预算；已缓存标题仍零 IO 填入（`0` 只停新读取，缓存标题照常显示） |
@@ -330,7 +333,8 @@ npm run verify:official     # 官方协议隔离验收（需本机安装对应�
 | 路径 | 内容 |
 |---|---|
 | `lib/index.js` | `apply(ctx, config)` —— 组装并注册宿主路由 |
-| `lib/service.js` | `deleteSession` —— 唯一的删除实现 |
+| `lib/service.js` | `deleteSession` —— 唯一的删除实现（含置顶实时校验与级联预览入口） |
+| `lib/preview.js` | `buildDeletionPreview` —— 只读级联影响预览（纯函数，与官方 collectDeletionSet 规则一致） |
 | `lib/host.js` | 宿主能力、运行状态与归档信息 |
 | `lib/session-list.js` | 会话快照、筛选、分页与标题缓存 |
 | `lib/batch.js` | 批量去重、投影缓存合并清理与结果统计 |

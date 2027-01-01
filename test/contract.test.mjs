@@ -389,7 +389,7 @@ test("resolveConfig：auditPath 非字符串且非 null 时退回 null", () => {
 
 // ───────────────────────── 端到端装配（假 ctx） ─────────────────────────
 
-test("apply：用 ctx.effect 注册三条路由并返回可清理的 disposer", async () => {
+test("apply：用 ctx.effect 注册四条路由（list/delete/preview/status）并返回可清理的 disposer", async () => {
   const { apply, name, inject } = await import("../lib/index.js");
   assert.equal(name, "dialogue-cleanup");
   assert.deepEqual(inject, ["webServer"]);
@@ -420,11 +420,12 @@ test("apply：用 ctx.effect 注册三条路由并返回可清理的 disposer", 
 
   apply(ctx, { audit: false });
 
-  assert.equal(registered.length, 3);
+  assert.equal(registered.length, 4);
   const paths = registered.map((r) => r.path).sort();
   assert.deepEqual(paths, [
     "/api-ext/dialogue-cleanup/delete",
     "/api-ext/dialogue-cleanup/list",
+    "/api-ext/dialogue-cleanup/preview",
     "/api-ext/dialogue-cleanup/status",
   ]);
   for (const route of registered) assert.equal(route.kind, "exact");
@@ -434,7 +435,7 @@ test("apply：用 ctx.effect 注册三条路由并返回可清理的 disposer", 
   assert.match(effects[0].label, /routes/);
 
   effects[0].cleanup();
-  assert.equal(disposed, 3, "清理函数必须注销全部三条路由");
+  assert.equal(disposed, 4, "清理函数必须注销全部四条路由");
 });
 
 test("routes：status 端点返回能力与配置（假 ctx 直接调 handler）", async () => {
@@ -572,7 +573,7 @@ test("端到端：running 会话被拒（409 refused），且盘上文件不动"
     const services = {
       sessionController: { list: async () => ({ items: [{ sessionId: "s1", running: true }] }) },
       agents: { get: () => ({ id: "s1" }) },
-      workspaceRegistry: { deleteSession: async () => { officialCalls += 1; return ["s1"]; } },
+      workspaceRegistry: { pinnedSessionIds: [], deleteSession: async () => { officialCalls += 1; return ["s1"]; } },
     };
     const ctx = {
       logger: { warn() {}, debug() {} },
@@ -604,7 +605,7 @@ test("端到端：空闲且无 agent 的会话走官方 deleteSession 事务（�
   const services = {
     sessionController: { list: async () => ({ items: [] }) },
     agents: { get: () => undefined },
-    workspaceRegistry: {
+    workspaceRegistry: { pinnedSessionIds: [],
       deleteSession: async (id) => { called.push(id); return [id, "sub-1"]; },
     },
   };
@@ -627,7 +628,7 @@ test("幂等单飞：同一 id 的并发请求复用同一个 Promise", async ()
   const services = {
     sessionController: { list: async () => { listCalls += 1; return { items: [] }; } },
     agents: { get: () => undefined },
-    workspaceRegistry: { deleteSession: async (id) => [id] },
+    workspaceRegistry: { pinnedSessionIds: [], deleteSession: async (id) => [id] },
   };
   const ctx = { logger: { warn() {}, debug() {} }, get: (k) => services[k] };
   const audit = { record: async () => ({ ok: true, path: null }), enabled: false, path: null };
@@ -686,7 +687,7 @@ function makePanelCtx(overrides = {}) {
       },
     },
     sessionController: { list: async () => ({ items: summaries }) },
-    workspaceRegistry: {
+    workspaceRegistry: { pinnedSessionIds: [],
       list: () => [
         { id: "w1", title: "项目 A", path: "E:\\proj-A", sessionIds: ["s-new", "s-mid"] },
       ],
@@ -868,7 +869,7 @@ test("listSessions：两份独立数据源并行取（性能回归，断言调�
         return { items: [{ sessionId: "s-1", running: false, blank: false, updatedAt: 5 }] };
       },
     },
-    workspaceRegistry: { list: () => [] },
+    workspaceRegistry: { pinnedSessionIds: [], list: () => [] },
   };
   const ctx = { logger: { warn() {}, debug() {} }, get: (k) => services[k] };
   const service = createService(ctx, resolveConfig({ audit: false }), {
@@ -903,7 +904,7 @@ test("listSessions：任一数据源失败不影响另一个（并行后降级�
     sessionController: {
       list: async () => ({ items: [{ sessionId: "s-x", running: true, blank: false, updatedAt: 7 }] }),
     },
-    workspaceRegistry: { list: () => [] },
+    workspaceRegistry: { pinnedSessionIds: [], list: () => [] },
   };
   const ctx = { logger: { warn() {}, debug() {} }, get: (k) => services[k] };
   const service = createService(ctx, resolveConfig({ audit: false }), {
@@ -1396,7 +1397,7 @@ test("routes：delete 支持 sessionIds 批量，逐条复用同一个 service �
     const services = {
       sessionController: { list: async () => ({ items: [] }) },
       agents: { get: () => undefined },
-      workspaceRegistry: {
+      workspaceRegistry: { pinnedSessionIds: [],
         deleteSession: async (id) => {
           await rm(join(root, "p", id), { recursive: true, force: true });
           return [id];
@@ -1484,7 +1485,7 @@ test("routes：批量删除按**请求**计费，一次批量只扣 1 个额度�
     effect: (callback) => callback(),
   };
   // 配额 1：如果还按条数计费，任何批量都会 429。
-  services.workspaceRegistry = { deleteSession: async (id) => [id] };
+  services.workspaceRegistry = { pinnedSessionIds: [], deleteSession: async (id) => [id] };
   apply(ctx, { audit: false, rateLimitPerMinute: 1, matchAlternateIdSpelling: false });
 
   const batchRes = makeRes();
@@ -1666,7 +1667,7 @@ test("routes：status 的 detachLive 探针反映官方 deleteSession 是否可�
     return JSON.parse(res.captured.body).value.capabilities;
   };
 
-  const withOfficial = await probe({ workspaceRegistry: { deleteSession: async (id) => [id] } });
+  const withOfficial = await probe({ workspaceRegistry: { pinnedSessionIds: [], deleteSession: async (id) => [id] } });
   assert.equal(withOfficial.officialDeleteSession, true);
   assert.equal(withOfficial.publicSessionLock, true);
 

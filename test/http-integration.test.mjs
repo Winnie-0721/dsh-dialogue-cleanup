@@ -16,7 +16,7 @@ async function startRealServer({ peer, items, deleteSpy } = {}) {
       readTitleSnapshots: async (ids) => ids.map((sessionId) => ({ sessionId, status: "fulfilled", value: { title: { title: sessionId } } })),
     },
     sessionController: { list: async () => ({ items: (items ?? [{ header: { id: "alpha-1" } }, { header: { id: "beta-2" } }]).map((r) => ({ sessionId: r.header.id, running: false })) }) },
-    workspaceRegistry: {
+    workspaceRegistry: { pinnedSessionIds: [],
       deleteSession: async (id) => {
         if (deleteSpy) deleteSpy(id);
         return [id];

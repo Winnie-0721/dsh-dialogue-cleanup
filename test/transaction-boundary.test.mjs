@@ -19,13 +19,13 @@ async function makeEnv({ services = {}, config = {}, audit = auditOff, emit = ()
   const full = {
     sessions: { list: () => [...live.keys()].map((id) => ({ id })), store: live },
     sessionController: { list: async () => ({ items: [] }) },
-    workspaceRegistry: { list: () => [] },
+    workspaceRegistry: { pinnedSessionIds: [], list: () => [] },
     agents: { get: () => undefined },
     ...services,
   };
   // 官方删除协议：deleteSession 删除存储并返回确认消失的 ID 集合。
   const prevRegistry = full.workspaceRegistry;
-  full.workspaceRegistry = {
+  full.workspaceRegistry = { pinnedSessionIds: [],
     ...prevRegistry,
     async deleteSession(id) {
       if (typeof prevRegistry.customDelete === "function") return prevRegistry.customDelete(id);

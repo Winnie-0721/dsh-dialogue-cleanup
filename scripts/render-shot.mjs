@@ -272,6 +272,24 @@ const makeListBody = (reqUrl) => {
 };
 
 const app = boot(async (url, init) => {
+  if (String(url).endsWith("/preview") && init?.method === "POST") {
+    const body = JSON.parse(String(init.body || "{}"));
+    const ids = Array.isArray(body.sessionIds) ? body.sessionIds : [body.sessionId];
+    const descendants = ids.map((id) => ({ sessionId: id + "-sub", viaRoot: id, origin: "subagent", pinned: false }));
+    return {
+      status: 200,
+      json: async () => ({
+        ok: true,
+        value: {
+          roots: ids, rootCount: ids.length, descendantCount: descendants.length,
+          expectedDeletedIds: [...ids, ...descendants.map((d) => d.sessionId)],
+          totalCount: ids.length + descendants.length,
+          descendants, pinnedDescendants: [], nonCascadeChildren: [], skipped: [],
+          pinnedKnown: true, nonAtomic: true,
+        },
+      }),
+    };
+  }
   if (String(url).endsWith("/delete") && init?.method === "POST") {
     const body = JSON.parse(String(init.body || "{}"));
     const ids = Array.isArray(body.sessionIds) ? body.sessionIds : [body.sessionId];
@@ -330,7 +348,10 @@ const cm = app.getContextMenus();
 if (!cm?.resolve) throw new Error("contextMenus.register 未被调用");
 const menuItem = cm.resolve({ sessionId: items[0].sessionId, displayTitle: items[0].title }).find((m) => m.id === "dialogue-cleanup.delete");
 menuItem.run();
-const singleDialog = paint(overlayEntry, {});
+paint(overlayEntry, {}); app.flushEffects();
+await new Promise((r) => setTimeout(r, 10));
+const singleDialog = paint(overlayEntry, {}); app.flushEffects();
+await new Promise((r) => setTimeout(r, 10));
 
 // 单条结果：点击「永久删除」走真实 run() -> fetch POST /delete -> 结果卡
 (function clickConfirmOk(node) {
@@ -360,7 +381,10 @@ panelTree = paint(sectionEntry, {}); app.flushEffects();
 const bulkBtn = findAll(panelTree, (n) => n.type === "button" && typeof n.props?.className === "string" && n.props.className.includes("dscc-btn-danger"))[0];
 if (!bulkBtn) throw new Error("勾选后未出现批量删除按钮");
 bulkBtn.props.onClick();
-const bulkDialog = paint(overlayEntry, {});
+paint(overlayEntry, {}); app.flushEffects();
+await new Promise((r) => setTimeout(r, 10));
+const bulkDialog = paint(overlayEntry, {}); app.flushEffects();
+await new Promise((r) => setTimeout(r, 10));
 
 // ── 6. HTML 包装与无头 Edge 栅格化 ──
 const asOpenDialog = (node) => {

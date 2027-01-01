@@ -45,7 +45,7 @@ function makeEnv({ n = 20, titleDelayMs = 0, overrides = {} } = {}) {
         return { items: records.map((r) => ({ sessionId: r.header.id, running: false, blank: false, updatedAt: 1700000000000 })) };
       },
     },
-    workspaceRegistry: { list: () => [] },
+    workspaceRegistry: { pinnedSessionIds: [], list: () => [] },
     agents: { get: () => undefined },
     sessions: { list: () => [] },
     ...overrides,

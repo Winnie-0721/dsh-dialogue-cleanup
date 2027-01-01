@@ -106,6 +106,26 @@ window.__ModuleLoader__.load({
         "panel.idle": "空闲",
         "panel.blocked": "不可删除",
         "panel.archived": "归档",
+        "panel.pinned": "置顶",
+        "panel.pinnedAll": "全部",
+        "panel.pinnedOnly": "仅置顶",
+        "panel.pinnedBadge": "置顶",
+        "panel.pinnedBadgeHint": "已置顶会话受保护，不可直接删除；需先在官方侧栏取消置顶",
+        "panel.sidechatRow": "侧边对话",
+        "panel.forkLineage": "分支",
+        "preview.loading": "正在核对级联影响…",
+        "preview.retry": "重新核对预览",
+        "preview.unavailable": "无法获取级联预览，为避免误删暂不开放确认按钮。",
+        "preview.summary": "预计删除 {total} 条：根会话 {roots} 条 + 级联后代 {desc} 条",
+        "preview.rootsLabel": "根会话",
+        "preview.descTitle": "预计连带删除的后代（子代理 / 侧边对话）",
+        "preview.skippedTitle": "以下 {count} 项将被跳过（不会删除）：",
+        "preview.nonCascadeNote": "另有 {count} 个普通分支 / fork 关联这些会话，按官方规则不会被连带删除。",
+        "preview.pinnedDescNote": "注意：级联后代中包含 {count} 个已置顶的子会话（随父会话删除）。",
+        "preview.nonAtomic": "提示：预览基于当前快照，确认执行时官方删除协议会再次实时计算删除集合。",
+        "preview.empty": "没有可删除的有效目标（全部已被保护规则跳过）。",
+        "error.pinned": "该会话已置顶，受保护不可删除。",
+        "error.pinned-unavailable": "无法确认置顶保护状态，已保护性拒绝删除。",
         "panel.archivedHint": "归档会话仍保存在磁盘上；删除才是真正的销毁。",
         "panel.archivedHide": "隐藏已归档",
         "panel.archivedShow": "全部对话（显示已归档）",
@@ -223,6 +243,26 @@ window.__ModuleLoader__.load({
         "panel.idle": "Idle",
         "panel.blocked": "Not deletable",
         "panel.archived": "Archive",
+        "panel.pinned": "Pinned",
+        "panel.pinnedAll": "All",
+        "panel.pinnedOnly": "Pinned only",
+        "panel.pinnedBadge": "Pinned",
+        "panel.pinnedBadgeHint": "Pinned sessions are protected. Unpin in the official sidebar first.",
+        "panel.sidechatRow": "Side chat",
+        "panel.forkLineage": "Branch",
+        "preview.loading": "Checking cascade impact…",
+        "preview.retry": "Retry preview",
+        "preview.unavailable": "Could not load cascade preview; confirmation is disabled to prevent blind deletion.",
+        "preview.summary": "Expected deletion: {total} total ({roots} root + {desc} descendants)",
+        "preview.rootsLabel": "Root sessions",
+        "preview.descTitle": "Expected cascade descendants (subagents / side chats)",
+        "preview.skippedTitle": "Skipped {count} item(s) (will NOT be deleted):",
+        "preview.nonCascadeNote": "{count} related regular branch(es)/fork(s) are not cascade-deleted per official rules.",
+        "preview.pinnedDescNote": "Note: cascade includes {count} pinned sub-session(s) that belong to the parent.",
+        "preview.nonAtomic": "Note: preview reflects a current snapshot; the official protocol recomputes the set on execution.",
+        "preview.empty": "No valid targets to delete (all skipped by protection rules).",
+        "error.pinned": "This session is pinned and protected from deletion.",
+        "error.pinned-unavailable": "Pin state could not be verified; deletion refused as a precaution.",
         "panel.archivedHint": "Archived sessions are still on disk; deleting is what actually destroys them.",
         "panel.archivedHide": "Hide archived",
         "panel.archivedShow": "All conversations (show archived)",
@@ -563,6 +603,25 @@ window.__ModuleLoader__.load({
 }
 /* outline = 官方默认档：0.5px 细边 + 三级文字色。 */
 .dscc-badge-outline { border: 0.5px solid var(--dsw-alias-border-l4); }
+.dscc-badge-pinned {
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 14%, transparent);
+  color: var(--dsw-alias-state-warn-primary);
+  font-weight: 600;
+}
+.dscc-preview-box {
+  margin: 8px 0; padding: 10px 12px; border-radius: var(--dsw-radius-md);
+  border: 0.5px solid var(--dsw-alias-border-l4); background: var(--dsw-alias-bg-module-platform);
+}
+.dscc-preview-summary { margin: 0 0 6px; font-size: 14px; }
+.dscc-preview-subtitle { margin: 6px 0 4px; font-size: 12px; font-weight: 600; color: var(--dsw-alias-label-secondary); }
+.dscc-preview-row { font-size: 12px; line-height: 20px; }
+.dscc-preview-note { margin: 6px 0 0; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.dscc-preview-more { margin: 2px 0 0; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.dscc-preview-skipped {
+  margin: 8px 0; padding: 8px 12px; border-radius: var(--dsw-radius-md);
+  border: 0.5px solid var(--dsw-alias-border-l4);
+}
+.dscc-preview-skip-item { margin: 2px 0; font-size: 12px; }
 .dscc-badge-ok {
   background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 10%, transparent);
   color: var(--dsw-alias-state-success-primary);
@@ -1279,6 +1338,29 @@ window.__ModuleLoader__.load({
       return postDelete({ sessionIds });
     }
 
+    /** CLEAN-03：只读删除预览（POST /preview），失败时弹窗禁用确认按钮防盲删。 */
+    async function requestPreview(sessionIds) {
+      const controller = typeof AbortController === "function" ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 10000) : null;
+      try {
+        const response = await fetch(`${BASE}/preview`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          ...(controller ? { signal: controller.signal } : {}),
+          body: JSON.stringify({ sessionIds }),
+        });
+        const body = await response.json();
+        if (body === null || typeof body !== "object" || typeof body.ok !== "boolean") {
+          return { ok: false, error: { code: "badResponse", message: `HTTP ${response.status}` } };
+        }
+        return body;
+      } catch (error) {
+        return { ok: false, error: { code: "network", message: String(error?.message ?? error) } };
+      } finally {
+        if (timer !== null) clearTimeout(timer);
+      }
+    }
+
     const DELETE_SINGLE_TIMEOUT_MS = 30000;
     const DELETE_BATCH_TIMEOUT_MS = 300000;
 
@@ -1335,7 +1417,11 @@ window.__ModuleLoader__.load({
         code,
         what,
         why: error?.message ?? "",
-        next: code === "refused" ? t("error.retryAfterStop") : t(code === "timeout" ? "error.timeout" : "error.retry"),
+        next: code === "refused"
+          ? t("error.retryAfterStop")
+          : code === "pinned"
+            ? t("panel.pinnedBadgeHint")
+            : t(code === "timeout" ? "error.timeout" : "error.retry"),
         hint: error?.hint ?? null,
       };
     }
@@ -1495,6 +1581,31 @@ window.__ModuleLoader__.load({
        * busy 时不允许关闭 —— 删除进行中把界面关掉会让人以为操作被取消。
        */
       useModalLayer(dialogRef, state !== null, () => setDialog(null), state?.busy !== true);
+
+      // CLEAN-03：打开确认框时拉取级联预览（弹窗数据只在 state 未带 preview 且非结果/错误态时拉一次）
+      const previewIdsKey = state && state.result === null && state.error === null
+        ? (Array.isArray(state.bulkIds) && state.bulkIds.length > 0 ? state.bulkIds : [state.sessionId]).join(",")
+        : "";
+      React.useEffect(() => {
+        if (!previewIdsKey || state === null || state.preview !== undefined || state.busy === true) return;
+        let cancelled = false;
+        const ids = previewIdsKey.split(",");
+        setDialog({ ...state, preview: { status: "loading", value: null, error: null } });
+        requestPreview(ids).then((res) => {
+          if (cancelled) return;
+          const cur = dialog; // 模块级 setDialog 只接受对象值，不支持函数 updater
+          if (!cur || cur.result !== null || cur.error !== null || cur.busy === true) return;
+          const curKey = (Array.isArray(cur.bulkIds) && cur.bulkIds.length > 0 ? cur.bulkIds : [cur.sessionId]).join(",");
+          if (curKey !== previewIdsKey) return; // 已切换到别的弹窗
+          setDialog({
+            ...cur,
+            preview: res.ok
+              ? { status: "ready", value: res.value, error: null }
+              : { status: "error", value: null, error: res.error },
+          });
+        });
+        return () => { cancelled = true; };
+      }, [previewIdsKey, state?.preview === undefined]);
 
       // Esc 与焦点陷阱由 useModalLayer 负责（见上方说明）：
       // busy 时不允许关闭，删除进行中界面不会被 Esc 关掉。
@@ -1699,7 +1810,11 @@ window.__ModuleLoader__.load({
         // **从来不会被写入** —— 批量删除是**一次请求**（见 postDelete /
         // requestDeleteMany），宿主端整批处理，客户端拿不到中间进度。
         // 硬凑一个进度数字反而是**假进度**（数字永远不动）。现在统一「正在删除」。
-        const isBulk = Array.isArray(state.bulkIds) && state.bulkIds.length > 1;
+        const isBulk = Array.isArray(state.bulkIds) && state.bulkIds.length > 0;
+        const pv = state.preview?.status === "ready" ? state.preview.value : null;
+        const previewLoading = state.preview === undefined || state.preview.status === "loading";
+        const previewFailed = state.preview?.status === "error";
+        const confirmBlocked = state.busy === true || previewLoading || previewFailed || (pv !== null && pv.rootCount === 0);
         content = card({
           title: t("confirm.title"),
           body: [
@@ -1709,6 +1824,76 @@ window.__ModuleLoader__.load({
               h("span", null, `${t("confirm.body", { title: "" })}`),
               h("span", { className: "dscc-subject" }, state.displayTitle || state.sessionId),
             ),
+            // CLEAN-03 级联影响预览：只展示服务端按官方 origin 规则算出的结果
+            previewLoading
+              ? h("p", { key: "pvLoading", className: "dscc-preview-note" }, t("preview.loading"))
+              : null,
+            previewFailed
+              ? h(
+                  "div",
+                  { key: "pvFail", className: "dscc-warn" },
+                  h("p", null, t("preview.unavailable")),
+                  h(
+                    "button",
+                    {
+                      type: "button",
+                      className: "dscc-btn dscc-btn-small",
+                      disabled: state.busy === true,
+                      onClick: () => setDialog({ ...state, preview: undefined }),
+                    },
+                    t("preview.retry"),
+                  ),
+                )
+              : null,
+            pv !== null
+              ? h(
+                  "div",
+                  { key: "pvBox", className: "dscc-preview-box", "data-dscc-preview": "ready" },
+                  pv.rootCount === 0
+                    ? h("p", { className: "dscc-warn" }, t("preview.empty"))
+                    : h(
+                        "p",
+                        { className: "dscc-preview-summary" },
+                        h("strong", null, t("preview.summary", { total: pv.totalCount, roots: pv.rootCount, desc: pv.descendantCount })),
+                      ),
+                  pv.descendants.length > 0
+                    ? h(
+                        "div",
+                        { className: "dscc-preview-list" },
+                        h("p", { className: "dscc-preview-subtitle" }, t("preview.descTitle")),
+                        ...pv.descendants.slice(0, 12).map((d) =>
+                          h(
+                            "div",
+                            { key: d.sessionId, className: "dscc-preview-row" },
+                            h("span", null, d.origin === "side" ? t("panel.sidechatRow") : t("panel.subagentRow")),
+                            " · ",
+                            h("code", { className: "dscc-id" }, d.sessionId),
+                            d.pinned ? ` (${t("panel.pinnedBadge")})` : "",
+                          ),
+                        ),
+                        pv.descendants.length > 12 ? h("p", { className: "dscc-preview-more" }, `… +${pv.descendants.length - 12}`) : null,
+                      )
+                    : null,
+                  pv.nonCascadeChildren.length > 0
+                    ? h("p", { className: "dscc-preview-note" }, t("preview.nonCascadeNote", { count: pv.nonCascadeChildren.length }))
+                    : null,
+                  pv.pinnedDescendants.length > 0
+                    ? h("p", { className: "dscc-preview-note" }, t("preview.pinnedDescNote", { count: pv.pinnedDescendants.length }))
+                    : null,
+                  h("p", { className: "dscc-preview-note" }, t("preview.nonAtomic")),
+                )
+              : null,
+            // 被跳过项单独列出，让用户清楚看到「以为选了 3 条，实际只删 2 条」
+            pv !== null && pv.skipped.length > 0
+              ? h(
+                  "div",
+                  { key: "pvSkipped", className: "dscc-preview-skipped" },
+                  h("p", { className: "dscc-preview-subtitle" }, t("preview.skippedTitle", { count: pv.skipped.length })),
+                  ...pv.skipped.slice(0, 8).map((s, idx) =>
+                    h("p", { key: idx, className: "dscc-preview-skip-item" }, `${s.sessionId ?? "—"}：${s.reason}`),
+                  ),
+                )
+              : null,
             // 批量删除是**一次请求**，没有「已完成几条」的中间状态。
             isBulk ? h("p", { key: "bulkBusyNote", className: "dscc-warn" }, t("panel.busyNote")) : null,
             isBulk
@@ -1734,7 +1919,7 @@ window.__ModuleLoader__.load({
             ),
             h(
               "button",
-              { key: "ok", type: "button", className: "dscc-btn dscc-btn-danger", disabled: state.busy === true, onClick: run },
+              { key: "ok", type: "button", className: "dscc-btn dscc-btn-danger", disabled: confirmBlocked, onClick: run },
               state.busy === true ? t("action.deleting") : t("confirm.ok"),
             ),
           ],
@@ -1790,6 +1975,7 @@ window.__ModuleLoader__.load({
       // 断言 URL 里必须出现 blank= 的用例（只看发出去的 URL，不看本地 state）。
       if (params.blank) query.set("blank", params.blank);
       if (params.kind) query.set("kind", params.kind);
+      if (params.pinned === true || params.pinned === "true") query.set("pinned", "true");
       if (params.refresh === true) query.set("refresh", "true");
       query.set("page", String(params.page ?? 1));
       query.set("pageSize", String(params.pageSize ?? 50));
@@ -1823,6 +2009,16 @@ window.__ModuleLoader__.load({
     function StateBadge({ row, t }) {
       if (row.archived === true) {
         return h("span", { className: "dscc-badge dscc-badge-archived" }, t("panel.archivedRow"));
+      }
+      if (row.pinned === true) {
+        return h(
+          "span",
+          { className: "dscc-badge dscc-badge-pinned", title: t("panel.pinnedBadgeHint") },
+          t("panel.pinnedBadge"),
+        );
+      }
+      if (row.sidechat === true) {
+        return h("span", { className: "dscc-badge dscc-badge-subagent" }, t("panel.sidechatRow"));
       }
       if (row.classification === "unknown") {
         return h(
@@ -1941,6 +2137,7 @@ window.__ModuleLoader__.load({
         // 另给 `show` / `only` 两个显式出口用于排查与批量清理。
         // 服务端 `blankFilter` 的默认值必须与此一致（有测试钉住两端）。
         blank: "hide",
+        pinned: "",
         sort: "activity",
         page: 1,
         pageSize: 50,
@@ -1984,6 +2181,7 @@ window.__ModuleLoader__.load({
           // 与 `fetchList` 里那行 `query.set("blank", ...)` 是**同一条链的两端**：
           // 任一端漏掉，下拉框就变成「只看不生效」。两处由同一条测试覆盖。
           blank: params.blank,
+          pinned: params.pinned === "true" || params.pinned === true,
           sort: params.sort,
           page: params.page,
           pageSize: params.pageSize,
@@ -2203,6 +2401,16 @@ window.__ModuleLoader__.load({
             ],
             (next) => setParams((prev) => ({ ...prev, blank: next, page: 1 })),
             "panel.blankHint",
+          ),
+          select(
+            "panel.pinned",
+            params.pinned,
+            [
+              { value: "", label: t("panel.pinnedAll") },
+              { value: "true", label: t("panel.pinnedOnly") },
+            ],
+            (next) => setParams((prev) => ({ ...prev, pinned: next, page: 1 })),
+            "panel.pinnedBadgeHint",
           ),
           select(
             "panel.sort",

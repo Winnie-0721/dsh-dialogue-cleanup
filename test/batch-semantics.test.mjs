@@ -41,7 +41,7 @@ async function makeApp({ runningIds = [], knownIds = [], hooks = {}, config = {}
       return { items };
     } },
     storageDomain: { get: () => ({ table: () => ({ deleteMany: hooks.deleteMany }) }) },
-    workspaceRegistry: {
+    workspaceRegistry: { pinnedSessionIds: [],
       async deleteSession(id) {
         if (!known.has(id)) {
           const e = new Error(`cannot delete session '${id}'`);

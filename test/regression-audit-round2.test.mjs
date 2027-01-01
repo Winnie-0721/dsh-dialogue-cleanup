@@ -40,7 +40,7 @@ test("投影缓存清理：优先走官方域表 deleteMany 覆盖全部 deleted
     get(name) {
       if (name === "workspaceRegistry") {
         return {
-          list: () => [], archivedSessionIds: [],
+          pinnedSessionIds: [], list: () => [], archivedSessionIds: [],
           async deleteSession() { return ["root", "sub-child", "side-child"]; },
         };
       }
@@ -68,7 +68,7 @@ test("批量删除：整批汇总后只统一调用一次投影缓存清理，�
   const mockCtx = {
     logger: { warn() {}, debug() {} },
     get: (k) => k === "workspaceRegistry"
-      ? { list: () => [], deleteSession: async (id) => [id, id + "-sub"] }
+      ? { pinnedSessionIds: [], list: () => [], deleteSession: async (id) => [id, id + "-sub"] }
       : k === "sessionController" ? { list: async () => ({ items: [] }) }
       : undefined,
     storageDomain: { get: () => ({ table: () => ({ deleteMany: async (keys) => { calls.push(keys); return keys.length; }, get: () => undefined }) }) },
@@ -87,7 +87,7 @@ test("结果回执：noop 会话也带 audit 字段（不误报审计未开启�
     logger: { warn() {}, debug() {} },
     get(name) {
       if (name === "workspaceRegistry") {
-        return { list: () => [], deleteSession: async () => { const e = new Error("missing"); e.name = "WorkspaceUnknownSessionError"; throw e; } };
+        return { pinnedSessionIds: [], list: () => [], deleteSession: async () => { const e = new Error("missing"); e.name = "WorkspaceUnknownSessionError"; throw e; } };
       }
       if (name === "sessionController") return { list: async () => ({ items: [] }) };
       return undefined;
@@ -155,7 +155,7 @@ test("运行探测：runningProbeTtlMs=0 时不使用批前旧快照拦截已运
         return { list: async () => ({ items: [{ sessionId: "b", running: runningNow }] }) };
       }
       if (name === "workspaceRegistry") {
-        return { list: () => [], archivedSessionIds: [], async deleteSession() { officialDeleted = true; return ["b"]; } };
+        return { pinnedSessionIds: [], list: () => [], archivedSessionIds: [], async deleteSession() { officialDeleted = true; return ["b"]; } };
       }
       return undefined;
     },
@@ -165,6 +165,7 @@ test("运行探测：runningProbeTtlMs=0 时不使用批前旧快照拦截已运
   runningNow = true;
   const r = await service.deleteSession("b", { kind: "test" }, { runningSnapshot: staleSnapshot });
   assert.equal(r.ok, false, "runningProbeTtlMs=0 时应逐条重查运行态并拒绝");
+  assert.equal(r.error.code, "refused", "拒绝原因必须是会话运行中（refused），不能因其它保护规则误报而假绿");
   assert.equal(officialDeleted, false);
 });
 
@@ -177,7 +178,7 @@ test("列表快照缓存：TTL 内合并 in-flight 请求不重复拉全量，re
         return { listSessions: async () => { corpusCalls += 1; return [{ header: { id: "a", createdAt: 1 }, live: false, persisted: true }]; }, readTitleSnapshots: async (ids) => ids.map((id) => ({ sessionId: id, status: "fulfilled", value: { title: { title: "T" } } })) };
       }
       if (name === "sessionController") return { list: async () => ({ items: [] }) };
-      if (name === "workspaceRegistry") return { list: () => [], deleteSession: async (id) => [id] };
+      if (name === "workspaceRegistry") return { pinnedSessionIds: [], list: () => [], deleteSession: async (id) => [id] };
       return undefined;
     },
   };
@@ -196,7 +197,7 @@ test("权限与重试收口：peer 缺失或未知一律 403；cleanup-unavailab
   const ctx = {
     logger: { warn() {}, debug() {} },
     get: (k) => k === "workspaceRegistry"
-      ? { deleteSession: async () => { const e = new Error("origin"); e.name = "WorkspaceSessionDeleteOriginError"; throw e; } }
+      ? { pinnedSessionIds: [], deleteSession: async () => { const e = new Error("origin"); e.name = "WorkspaceSessionDeleteOriginError"; throw e; } }
       : k === "sessionController"
         ? { list: async () => ({ items: [{ sessionId: "child-1", running: false, blank: false }] }) }
         : undefined,
@@ -247,7 +248,7 @@ test("变异守护 N5：对偶拼写对应另一个真实会话时，回退缓�
     const ctx = {
       logger: { warn() {}, debug() {} },
       get(name) {
-        if (name === "workspaceRegistry") return { list: () => [], deleteSession: async (x) => [x] };
+        if (name === "workspaceRegistry") return { pinnedSessionIds: [], list: () => [], deleteSession: async (x) => [x] };
         if (name === "sessionController") return { list: async () => ({ items: [] }) };
         if (name === "sessionQuery") return { listSessions: async () => [{ header: { id } }, { header: { id: sib } }] };
         return undefined;
@@ -276,7 +277,7 @@ test("变异守护 N6：持久语料不可读（守卫不可用）时，回退�
     const ctx = {
       logger: { warn() {}, debug() {} },
       get(name) {
-        if (name === "workspaceRegistry") return { list: () => [], deleteSession: async (x) => [x] };
+        if (name === "workspaceRegistry") return { pinnedSessionIds: [], list: () => [], deleteSession: async (x) => [x] };
         if (name === "sessionController") return { list: async () => ({ items: [] }) };
         if (name === "sessionQuery") return { listSessions: async () => { throw new Error("corpus down"); } };
         return undefined;
@@ -297,7 +298,7 @@ test("变异守护 N8：投影缓存域表 deleteMany 写失败时 complete=fals
     get(name) {
       if (name === "storageDomain") return { get: () => ({ table: () => ({ get: () => undefined, deleteMany: async () => { throw new Error("disk full"); } }) }) };
       if (name === "sessionController") return { list: async () => ({ items: [] }) };
-      if (name === "workspaceRegistry") return { list: () => [], deleteSession: async (id) => [id] };
+      if (name === "workspaceRegistry") return { pinnedSessionIds: [], list: () => [], deleteSession: async (id) => [id] };
       return undefined;
     },
   };
@@ -315,7 +316,7 @@ test("变异守护 N9：默认 TTL 下删除会话也不吃旧运行态缓存快
     logger: { warn() {}, debug() {} },
     get(name) {
       if (name === "sessionController") return { list: async () => ({ items: [{ sessionId: "fresh-a", running: runningNow }] }) };
-      if (name === "workspaceRegistry") return { list: () => [], deleteSession: async (id) => { officialDeleted = true; return [id]; } };
+      if (name === "workspaceRegistry") return { pinnedSessionIds: [], list: () => [], deleteSession: async (id) => { officialDeleted = true; return [id]; } };
       if (name === "sessionQuery") return { listSessions: async () => [{ header: { id: "fresh-a" } }] };
       return undefined;
     },

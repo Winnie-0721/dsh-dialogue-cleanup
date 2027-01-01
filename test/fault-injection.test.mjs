@@ -15,8 +15,8 @@ async function makeEnv({ services = {}, config = {}, audit = auditOff, deleteImp
   const prevHome = process.env.DSH_HOME;
   process.env.DSH_HOME = base;
   const calls = [];
-  const workspaceRegistry = {
-    ...(services.workspaceRegistry ?? {}),
+  const workspaceRegistry = { pinnedSessionIds: [],
+    ...(services.workspaceRegistry ?? { pinnedSessionIds: [],}),
     deleteSession: async (id) => {
       calls.push(id);
       if (deleteImpl) return deleteImpl(id);
@@ -30,7 +30,7 @@ async function makeEnv({ services = {}, config = {}, audit = auditOff, deleteImp
     ...services,
     workspaceRegistry,
   };
-  const ctx = {
+  const ctx = { pinnedSessionIds: [],
     logger: { warn() {}, debug() {} },
     get: (k) => full[k],
     emit: () => { throw new Error("emit must never be called by plugin for removal"); },

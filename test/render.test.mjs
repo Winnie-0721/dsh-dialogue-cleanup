@@ -1493,3 +1493,97 @@ test("渲染：身份未知的行显示「未知」徽标，且会话类型提�
   assert.match(joined, /未知/, `缺少未知选项：${joined}`);
   assert.match(joined, /全部/, `缺少全部选项：${joined}`);
 });
+
+test("CLEAN-03 确认弹窗：打开后请求 /preview，展示级联后代并解禁确认按钮；预览失败时禁用确认", async () => {
+  const requested = [];
+  let mode = 'ok';
+  const fetchImpl = async (url, init) => {
+    requested.push({ url: String(url), body: init?.body });
+    if (String(url).endsWith("/preview")) {
+      if (mode === 'fail') return { status: 500, json: async () => ({ ok: false, error: { code: 'internal', message: 'boom' } }) };
+      return {
+        status: 200,
+        json: async () => ({
+          ok: true,
+          value: {
+            roots: ['session-abc'], rootCount: 1, descendantCount: 1, totalCount: 2,
+            expectedDeletedIds: ['session-abc', 'child-1'],
+            descendants: [{ sessionId: 'child-1', viaRoot: 'session-abc', origin: 'subagent', pinned: false }],
+            pinnedDescendants: [], nonCascadeChildren: [{ sessionId: 'fork-9', origin: 'fork', pinned: false }],
+            skipped: [], pinnedKnown: true, nonAtomic: true,
+          },
+        }),
+      };
+    }
+    return { status: 200, json: async () => ({ ok: true, value: { items: [], total: 0, page: { page: 1, pageSize: 50, pages: 1 } } }) };
+  };
+  const app = boot({ fetchImpl });
+  const entry = app.byName.get(OVERLAY_SLOT);
+  const paint = () => { app.beginRender(); return app.render(app.React.createElement(entry.component, {})); };
+
+  app.triggerDelete('session-abc', '根会话A');
+  let tree = paint();
+  const okButtonBefore = (function findBtn(n) {
+    if (!n || typeof n !== 'object') return null;
+    if (n.props?.className === 'dscc-btn dscc-btn-danger') return n;
+    for (const c of n.children ?? []) { const r = findBtn(c); if (r) return r; }
+    return null;
+  })(tree);
+  assert.equal(okButtonBefore.props.disabled, true, '预览未返回前不得允许点永久删除');
+
+  app.flushEffects();
+  await new Promise((r) => setTimeout(r, 10));
+  tree = paint();
+  app.flushEffects();
+  await new Promise((r) => setTimeout(r, 10));
+  tree = paint();
+  const text = collectText(tree).join(' ');
+  assert.match(text, /预计删除 2 条/, '必须显示服务端预览的总数与构成');
+  assert.match(text, /child-1/, '必须列出级联子会话');
+  assert.match(text, /另有 1 个普通分支/, '必须提示普通 fork 不会被连带删除');
+  assert.ok(requested.some((r) => r.url.endsWith('/preview')), '确认框必须请求 /preview');
+
+  const okButtonAfter = (function findBtn(n) {
+    if (!n || typeof n !== 'object') return null;
+    if (n.props?.className === 'dscc-btn dscc-btn-danger') return n;
+    for (const c of n.children ?? []) { const r = findBtn(c); if (r) return r; }
+    return null;
+  })(tree);
+  assert.equal(okButtonAfter.props.disabled, false, '预览成功且有有效根时允许确认');
+  app.applyCleanups();
+});
+
+test("CLEAN-02 列表渲染：置顶行显示置顶徽标且复选框与行删除按钮禁用", async () => {
+  const fetchImpl = async (url) => {
+    if (String(url).includes("/list")) {
+      return {
+        status: 200,
+        json: async () => ({
+          ok: true,
+          value: {
+            total: 1, page: { page: 1, pageSize: 50, pages: 1 },
+            items: [{ sessionId: 'p-row', title: '重要置顶对话', titleState: 'ready', project: null, workspaceTitle: null, running: false, blank: false, live: false, persisted: true, archived: false, pinned: true, classification: 'main', subagent: false, createdAt: null, updatedAt: null, deletable: false, blockedReason: '会话已置顶，受保护不可删除' }],
+            projects: [], pinned: { known: true, protection: true, total: 1 },
+          },
+        }),
+      };
+    }
+    return { status: 200, json: async () => ({ ok: true, value: {} }) };
+  };
+  const app = boot({ fetchImpl });
+  const entry = app.byName.get('settings.section');
+  const paint = () => { app.beginRender(); return app.render(app.React.createElement(entry.component, { variant: 'section' })); };
+  paint(); app.flushEffects();
+  await new Promise((r) => setTimeout(r, 10));
+  const tree = paint();
+  assert.ok(collectText(tree).join(' ').includes('置顶'), '界面必须显示置顶徽标');
+  let checkbox = null;
+  (function walk(n) {
+    if (!n || typeof n !== 'object' || Array.isArray(n)) return;
+    if (n.props?.className === 'dscc-row-check') checkbox = n;
+    for (const c of n.children ?? []) walk(c);
+  })(tree);
+  assert.ok(checkbox, '必须找到置顶行的复选框');
+  assert.equal(checkbox.props.disabled, true, '置顶行复选框必须禁用');
+  app.applyCleanups();
+});

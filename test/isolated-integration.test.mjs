@@ -60,6 +60,7 @@ test("§6.2 完整事务：idle 会话删除后，磁盘 + live + 工作区 + �
     const registryCalls = [];
     const workspace = { id: "w1", sessionIds: [ID], detachSession: async (sid) => { registryCalls.push(`detach:${sid}`); } };
     const registry = {
+      pinnedSessionIds: [],
       list: () => [workspace],
       unpinSession: async (sid) => { registryCalls.push(`unpin:${sid}`); },
       unarchiveSession: async (sid) => { registryCalls.push(`unarchive:${sid}`); },
@@ -121,7 +122,7 @@ test("§6.2 running 会话：被拒且磁盘、内存、工作区、注册表零
     const services = {
       sessions: { list: () => [{ id: ID }], store: live },
       sessionController: { list: async () => ({ items: [{ sessionId: ID, running: true, blank: false, updatedAt: 1 }] }) },
-      workspaceRegistry: {
+      workspaceRegistry: { pinnedSessionIds: [],
         list: () => [{ id: "w1", sessionIds: [ID], detachSession: async () => { calls.push("detach"); } }],
         unpinSession: async () => { calls.push("unpin"); },
         deleteSession: async (id) => [id],
@@ -197,7 +198,7 @@ setTimeout(() => {}, 60000);
       const services = {
         sessions: { list: () => [{ id: "s-0" }], store: live },
         sessionController: { list: async () => ({ items: [{ sessionId: "s-0", running: false, blank: false, updatedAt: 1 }] }) },
-        workspaceRegistry: { list: () => [], deleteSession: async (id) => { live.delete(id); return [id]; } },
+        workspaceRegistry: { pinnedSessionIds: [], list: () => [], deleteSession: async (id) => { live.delete(id); return [id]; } },
         agents: { get: () => undefined },
       };
       const ctx = { logger: { warn() {}, debug() {} }, get: (k) => services[k], emit: () => {} };
@@ -256,7 +257,7 @@ test("§6.2 批量部分成功：重试只处理失败条目，已完成的条�
           ],
         }),
       },
-      workspaceRegistry: {
+      workspaceRegistry: { pinnedSessionIds: [],
         list: () => [],
         deleteSession: async (sid) => {
           const { rm } = await import("node:fs/promises");
