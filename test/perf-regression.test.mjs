@@ -52,7 +52,9 @@ function makeEnv({ n = 20, titleDelayMs = 0, overrides = {} } = {}) {
   };
 
   const logs = [];
+  const events = new Map();
   const ctx = {
+    on(name, listener) { events.set(name, listener); },
     logger: { warn() {}, debug: (m) => logs.push(String(m)) },
     get: (k) => services[k],
   };
@@ -64,7 +66,7 @@ function makeEnv({ n = 20, titleDelayMs = 0, overrides = {} } = {}) {
       path: null,
     });
 
-  return { make, counters, records, logs, services };
+  return { make, counters, records, logs, services, events };
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -320,4 +322,132 @@ test("PERF-03 C-9：查询优化不影响 deletable 判定（运行中仍被拦�
   const idle = r.value.items.find((i) => i.sessionId === "s-002");
   assert.ok(idle, "s-002 必须出现在结果里");
   assert.equal(idle.deletable, true, "空闲会话可删");
+});
+
+test("并发搜索只使用预算内的标题，不能带入同一分片中其它请求的结果", async () => {
+  const env = makeEnv({ n: 6 });
+  const svc = env.make({ titleFetchConcurrency: 1, titleSearchLimit: 1 });
+  const [all, search, page] = await Promise.all([
+    svc.listSessions({ kind: "all" }),
+    svc.listSessions({ kind: "all", query: "T:s-005" }),
+    svc.listSessions({ kind: "all", page: 2, pageSize: 2 }),
+  ]);
+  assert.equal(env.counters.titleIds, 6);
+  assert.equal(all.value.titles.fetched, 6);
+  assert.equal(search.value.total, 0);
+  assert.equal(search.value.titles.fetched, 1);
+  assert.equal(search.value.titles.truncated, 5);
+  assert.equal(page.value.titles.fetched, 2);
+  assert.deepEqual(page.value.items, all.value.items.slice(2, 4));
+});
+
+test("关闭缓存时，搜索和分页只读一次标题，下次查询不使用旧值", async () => {
+  const env = makeEnv({ n: 4 });
+  const svc = env.make({ titleCacheTtlMs: 0 });
+  const result = await svc.listSessions({ kind: "all", query: "s-" });
+  assert.equal(env.counters.titleIds, 4);
+  assert.equal(result.value.titles.fetched, 4);
+  env.services.sessionQuery.readTitleSnapshots = async () => { throw new Error("offline"); };
+  const next = await svc.listSessions({ kind: "all", query: "s-" });
+  assert.equal(next.value.titles.failed, 4);
+  assert.ok(next.value.items.every((row) => row.title === null && row.titleState === "unread"));
+});
+
+test("标题批次缺项按失败计，忽略额外 id，下次只重读未确认的标题", async () => {
+  const env = makeEnv({ n: 3 });
+  const read = env.services.sessionQuery.readTitleSnapshots;
+  env.services.sessionQuery.readTitleSnapshots = async () => [
+    { sessionId: "s-000", status: "fulfilled", value: {} },
+    { sessionId: "s-002", status: "fulfilled", value: { title: { title: "unexpected" } } },
+  ];
+  const svc = env.make({ titleFetchConcurrency: 1 });
+  const first = await svc.listSessions({ kind: "all", pageSize: 2 });
+  assert.equal(first.value.titles.failed, 1);
+  assert.equal(first.value.titles.fetched, 1);
+  assert.deepEqual(first.value.items.map((r) => r.titleState), ["empty", "unread"]);
+  env.services.sessionQuery.readTitleSnapshots = read;
+  const next = await svc.listSessions({ kind: "all" });
+  assert.equal(env.counters.titleIds, 2);
+  assert.equal(next.value.items[2].title, "T:s-002");
+});
+
+test("标题更新后新查询不等待旧读取，晚返回的旧值不能覆盖新缓存", async () => {
+  const env = makeEnv({ n: 1 });
+  const svc = env.make();
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  let started;
+  const reading = new Promise((resolve) => { started = resolve; });
+  let calls = 0;
+  env.services.sessionQuery.readTitleSnapshots = async ([sessionId]) => {
+    const title = ++calls === 1 ? "old" : "new";
+    if (title === "old") {
+      started();
+      await gate;
+    }
+    return [{ sessionId, status: "fulfilled", value: { title: { title } } }];
+  };
+  const list = () => svc.listSessions({ kind: "all" });
+  const pending = list();
+  // 如果查询根本没触发标题读取，直接断言失败，不等待永远不会触发的事件。
+  await Promise.race([reading, pending]);
+  assert.equal(calls, 1, "首个查询必须发起标题读取");
+  env.events.get("session/event")({ id: "s-000" }, { type: "session/title" });
+  const next = list();
+  // 即使实现错误地复用旧请求，也要确保测试能结束。
+  setImmediate(release);
+  assert.equal((await next).value.items[0].title, "new");
+  await pending;
+  assert.equal((await list()).value.items[0].title, "new");
+  assert.equal(calls, 2);
+});
+
+test("级联删除也清除后代的标题缓存，同 id 再次出现时重读", async () => {
+  const env = makeEnv({ n: 2 });
+  env.services.workspaceRegistry.deleteSession = async () => ["s-000", "s-001"];
+  const svc = env.make({ removeProjectionCache: false });
+  await svc.listSessions({ kind: "all" });
+  assert.equal((await svc.deleteSession("s-000")).ok, true);
+  const next = await svc.listSessions({ kind: "all" });
+  assert.equal(next.value.titles.fetched, 2);
+});
+
+test("共享列表快照的耗时日志反映语料和摘要的并行读取", async () => {
+  const env = makeEnv({ n: 2 });
+  env.services.sessionQuery.listSessions = async () => { await sleep(5); return env.records; };
+  env.services.sessionController.list = async () => { await sleep(5); return { items: [] }; };
+  const svc = env.make();
+  await Promise.all([svc.listSessions(), svc.listSessions()]);
+  assert.equal(env.logs.length, 2);
+  for (const log of env.logs) {
+    const match = /sessions=([\d.]+)ms runningState=([\d.]+)ms/.exec(log);
+    assert.ok(Number(match?.[1]) > 0 && Number(match?.[2]) > 0, log);
+  }
+});
+
+test("并发视图的排序和筛选互不干扰，无效时间按缺失处理，当前页仍输出 ISO 时间", async () => {
+  const env = makeEnv({ n: 5 });
+  const created = [0, -1, 3000, NaN, 1e20];
+  const updated = [5000, 5000, Infinity, null, undefined];
+  env.records.forEach((record, i) => { record.header.createdAt = created[i]; });
+  env.services.sessionController.list = async () => ({
+    items: env.records.map(({ header }, i) => ({ sessionId: header.id, updatedAt: updated[i] })),
+  });
+  const svc = env.make();
+  const [activity, creation, filtered] = await Promise.all([
+    svc.listSessions({ kind: "all" }),
+    svc.listSessions({ kind: "all", sort: "created" }),
+    svc.listSessions({ kind: "main", pageSize: 2 }),
+  ]);
+  const ids = (result) => result.value.items.map((row) => row.sessionId);
+  assert.deepEqual(ids(activity), ["s-000", "s-001", "s-002", "s-003", "s-004"]);
+  assert.deepEqual(ids(creation), ["s-002", "s-000", "s-001", "s-003", "s-004"]);
+  assert.deepEqual(ids(filtered), ["s-001", "s-002"]);
+  assert.equal(env.counters.corpus, 1);
+  assert.equal(activity.value.items[0].createdAt, "1970-01-01T00:00:00.000Z");
+  assert.equal(activity.value.items[0].updatedAt, "1970-01-01T00:00:05.000Z");
+  assert.equal(activity.value.items[2].updatedAt, null);
+  assert.equal(activity.value.items[4].createdAt, null);
+  assert.deepEqual(filtered.value.projects, creation.value.projects);
+  assert.notEqual(filtered.value.projects, creation.value.projects);
 });

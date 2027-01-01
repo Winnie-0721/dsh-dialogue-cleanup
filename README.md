@@ -235,7 +235,7 @@ with `client-modules: object schema has no dict`. All fields are plain (non-vola
 | `titleFetchConcurrency` | `8` | shard concurrency when folding titles |
 | `titleLimit` | `100` | read budget per page for uncached/stale titles; already-cached titles are still filled at zero IO (`0` skips disk reads while cached titles still show) |
 | `titleSearchLimit` | `40` | separate title-read budget for keyword search (independent of `titleLimit`); uncached rows beyond it are reported in `titles.truncated` and shown in the footer |
-| `runningProbeTtlMs` | `1000` | TTL for running-state snapshots used by list filtering. Deletion does not use stale TTL caches: a single delete probes fresh state and a batch reuses one freshly fetched snapshot for its duration; `0` forces a fresh probe per item even inside a batch |
+| `runningProbeTtlMs` | `1000` | Legacy setting. Positive values share a fresh snapshot within each batch. `0` probes each item. Single deletes always probe fresh state. Lists only share in-flight reads. |
 
 ## Honest limitations
 
@@ -322,6 +322,9 @@ Two of these exist because the corresponding bug actually shipped and was caught
 |---|---|
 | `lib/index.js` | `apply(ctx, config)` — assembles and registers the host routes |
 | `lib/service.js` | `deleteSession` — the single deletion implementation |
+| `lib/host.js` | Host capabilities, running state and archive metadata |
+| `lib/session-list.js` | Session snapshots, filters, pagination and title caching |
+| `lib/batch.js` | Batch deduplication, shared projection cleanup and outcome totals |
 | `lib/artifacts.js` | guarded projection-cache fallback removal + path/symlink containment |
 | `lib/http.js` | same-origin checks, body limits, status codes |
 | `lib/config.js` | `Config` schema + defaults |

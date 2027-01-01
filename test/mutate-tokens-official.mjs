@@ -1,27 +1,22 @@
 /**
- * 变异测试（第二轮：官方令牌 + 选择器药丸 + 死规则防线）。
- * 运行：node test/mutate-tokens-official.mjs
- * 通过标准：每个变异都至少让一条测试变红。存活 = 那条断言是装饰品。
- *
- * 【为什么文件名不带 .test.】它会改 client.js 再还原。若被
- * test 目录下的 test glob（test 下所有 .test.mjs 都会被收进套件）
- * 收进套件，会在套件内部二次运行，并把 client.js 留在变异态 ——
- * 这个坑真实踩到过一次（套件红一片）。
+ * 在临时副本中运行变异测试，避免修改工作树。先验证未变异的测试套件，
+ * 再确认每个变异都能触发至少一个失败。运行 node test/mutate-tokens-official.mjs。
  */
-import { readFile, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 const run = promisify(execFile);
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const CLIENT = join(root, "client.js");
-const SERVICE = join(root, "lib/service.js");
-const original = await readFile(CLIENT, "utf8");
-const originalService = await readFile(SERVICE, "utf8");
-const ARTIFACTS = join(root, "lib/artifacts.js");
-const originalArtifacts = await readFile(ARTIFACTS, "utf8");
+const root = fileURLToPath(new URL("..", import.meta.url));
+const targets = {
+  client: ["client.js", ["client", "render"]],
+  service: ["lib/service.js", ["service", "fault-injection", "regression-audit-round2", "contract"]],
+  batch: ["lib/batch.js", ["batch-semantics"]],
+  list: ["lib/session-list.js", ["contract", "perf-regression"]],
+  artifacts: ["lib/artifacts.js", ["artifacts", "fault-injection", "transaction-boundary", "regression-audit-round2"]],
+};
 
 const MUTANTS = [
   // ── 官方令牌被换回字面值（上一版"看着不像官方"的根因） ──
@@ -95,17 +90,17 @@ const MUTANTS = [
 
   // ── 第三轮：搜索必须真的匹配标题 + 预算外如实上报（service.js + client.js） ──
   // 这一组针对本轮真实修复；每条都必须让至少一条测试变红。
-  ["H1 搜索退回旧行为（不匹配 title）", ["          String(row.title ?? \"\").toLowerCase().includes(query) ||\n", ""], "service"],
-  ["H2 关键词过滤不做标题补齐（回到 title 恒 null）", ["      await ensureTitles(items, titleSearchLimit);\n", ""], "service"],
-  ["H3 预算外行数不报（假装全搜过）", ['      const stale = wanted;', '      overBudget.clear(); titleStat.truncated = 0;\n      const stale = wanted;'], "service"],
+  ["H1 搜索退回旧行为（不匹配 title）", ["      String(titles.get(row.sessionId) ?? \"\").toLowerCase().includes(query) ||\n", ""], "list"],
+  ["H2 关键词过滤不做标题补齐（回到 title 恒 null）", ["      await ensureTitles(items, titleSearchLimit);\n", ""], "list"],
+  ["H3 预算外行数不报（假装全搜过）", ["      titleStat.truncated = Math.max(titleStat.truncated, truncated);", ""], "list"],
   ["H4 界面丢掉「结果可能不完整」提示", ["                ((titleStat.truncated ?? 0) > 0\n                  ? t(\"panel.costTruncated\", { n: titleStat.truncated })\n                  : \"\")", "                (\"\")"]],
-  ["H5 计数不去重（重复累加 cached 计数）", ['if (ttl > 0 && now - hit.at < ttl) { if (!counted.has(id)) { counted.add(id); titleStat.requested += 1; titleStat.cached += 1; } continue; }', 'if (ttl > 0 && now - hit.at < ttl) { counted.add(id); titleStat.requested += 1; titleStat.cached += 1; continue; }'], "service"],
-  ["H6 当前页不再补标题（首屏标题全空）", ["    await ensureTitles(slice);", ""], "service"],
-  ["H7 limit=0 也去搜标题（缓存先行只读不取被破坏）", ['      if (limit === 0 || typeof sessionQuery?.readTitleSnapshots !== "function") {', '      if (false) {'], "service"],
+  ["H5 计数不去重（重复累加 cached 计数）", ["        if (titles.has(id)) continue;", ""], "list"],
+  ["H6 当前页不再补标题（首屏标题全空）", ["    await ensureTitles(slice);", ""], "list"],
+  ["H7 limit=0 也去读标题", ["if (canRead && wanted.length < limit) wanted.push(id);", "if (limit === 0 || (canRead && wanted.length < limit)) wanted.push(id);"], "list"],
   // 【性能回归 · 2026-10-17 实测】搜索的标题预算必须独立于 titleLimit：
   // 否则搜索会给整个候选集折叠标题（真机 pageSize=5 的搜索仍 requested=25、冷缓存 1059 ms）。
-  ["H8 搜索误用 titleLimit（预算随候选集膨胀）", ["      await ensureTitles(items, titleSearchLimit);", "      await ensureTitles(items);"], "service"],
-  ["H9 搜索预算被设成无穷（整候选集都读标题）", ["    const titleSearchLimit = Number.isInteger(config.titleSearchLimit)\n      ? Math.max(config.titleSearchLimit, 0)\n      : 40;", "    const titleSearchLimit = Number.POSITIVE_INFINITY;"], "service"],
+  ["H8 搜索误用 titleLimit（预算随候选集膨胀）", ["      await ensureTitles(items, titleSearchLimit);", "      await ensureTitles(items);"], "list"],
+  ["H9 搜索预算被设成无穷（整候选集都读标题）", ["      await ensureTitles(items, titleSearchLimit);", "      await ensureTitles(items, Infinity);"], "list"],
 
   // ── 第四轮：弹窗必须进 top layer（用户实测「被设置页压住，要关设置才看得见」） ──
   // 这一组的每条都必须让测试变红，否则「弹窗置顶」就只是口号。
@@ -125,65 +120,61 @@ const MUTANTS = [
   // CI 要求 survived=0 正是为了逼出这种「静默失效」，不要靠放宽 CI 去掩盖它。
   ["N3  (投影缓存回退路径)", ["    } catch (cause) {\n      failures.push(`${file} :: ${cause?.code ?? \"unknown\"}: ${String(cause?.message ?? cause)}`);", "    } catch (cause) {\n      void cause;"], "artifacts"],
   ["N4  (投影缓存回退路径)", ["      if (lstatCode !== \"ENOENT\" && lstatCode !== \"ENOTDIR\") {", "      if (false) {"], "artifacts"],
-  ["N5 对偶拼写守卫不查持久语料（误删另一个会话）", ['    const known = persistedIds !== null ? makeKnownSessionProbe(new Set(), persistedIds) : null;', '    const known = () => false;'], "service"],
-  ["N6 守卫不可用时仍然放行删除（宁可误删对偶拼写）", ['    const known = persistedIds !== null ? makeKnownSessionProbe(new Set(), persistedIds) : null;', '    const known = persistedIds === null ? (() => false) : makeKnownSessionProbe(new Set(), persistedIds);'], "service"],
-  ["N7 partial 退回窄定义（磁盘失败被报成完整成功）", ["          partial: degradations.length > 0,", "          partial: !detached && artifacts.count === 0,"], "service"],
-  ["N8 complete 不再反映降级清单", ['              complete: degradations.length === 0,', '              complete: true,'], "service"],
-  ["N9 删除不再取新鲜快照（吃过期 TTL 缓存）", ['          const snapshot = probeTtl === 0 ? await freshRunningSnapshot() : (options.runningSnapshot !== undefined ? options.runningSnapshot : await freshRunningSnapshot());', '          const snapshot = options.runningSnapshot !== undefined ? options.runningSnapshot : await runningSnapshot();'], "service"],
+  ["N5 对偶拼写守卫不查持久语料（误删另一个会话）", ["    const isKnownSession = matchAlternateIdSpelling ? await getKnownSessionProbe() : null;", "    const isKnownSession = () => false;"], "service"],
+  ["N6 守卫不可用时仍然放行删除", ["    const isKnownSession = matchAlternateIdSpelling ? await getKnownSessionProbe() : null;", "    const isKnownSession = (await getKnownSessionProbe()) ?? (() => false);"], "service"],
+  ["N7 忽略降级的 partial 标记", ["      partial: degradations.length > 0,", "      partial: false,"], "service"],
+  ["N8 complete 不再反映降级清单", ["      complete: degradations.length === 0,", "      complete: true,"], "service"],
+  ["N9 严格模式错误复用批前快照", ["    const reuseBatch = probeTtl > 0 && options.runningSnapshot !== undefined;", "    const reuseBatch = options.runningSnapshot !== undefined;"], "service"],
+  ["N10 单条删除跳过新鲜运行态探测", ["const snapshot = reuseBatch ? options.runningSnapshot : await freshRunningSnapshot();", "const snapshot = options.runningSnapshot ?? { available: true, byId: new Map() };"], "service"],
+  ["N11 批量忽略投影缓存清理失败", ['if (row.outcome === "deleted" && cache.degradations.length > 0) {', 'if (false) {'], "batch"],
 ];
 
-let killed = 0;
-let survived = 0;
-const lines = [];
+async function runSuite(cwd, tests) {
+  const files = tests.map((name) => `test/${name}.test.mjs`);
+  await run(process.execPath, ["--test", "--test-reporter=tap", ...files], { cwd });
+}
 
-try {
-  for (const [name, [find, replace], target] of MUTANTS) {
-    const file = target === "service" ? SERVICE : target === "artifacts" ? ARTIFACTS : CLIENT;
-    const source = target === "service" ? originalService : target === "artifacts" ? originalArtifacts : original;
-    if (find === replace) {
-      lines.push(`SKIP ${name} —— 查找与替换相同（变异写法无效）`);
-      survived++;
-      continue;
-    }
-    if (!source.includes(find)) {
-      lines.push(`SKIP ${name} —— 原文未命中（变异写法与源码不一致，不是存活）`);
-      survived++;
-      continue;
-    }
-    await writeFile(file, source.replace(find, replace), "utf8");
-    let green = true;
-    try {
-      // 【关键】fault-injection 必须同时在 service 与 artifacts 两组里跑：
-      // 它是本轮整改的核心断言。漏掉它会让 N5–N8 这类「把修复改回旧行为」的变异
-      // 全部存活（实测踩到过：7 条存活其实是我的测试没跑）。
-      const suite = target === "service"
-        ? ["--test", "test/contract.test.mjs", "test/service.test.mjs", "test/fault-injection.test.mjs", "test/regression-audit-round2.test.mjs"]
-        : target === "artifacts"
-          ? ["--test", "test/artifacts.test.mjs", "test/fault-injection.test.mjs", "test/transaction-boundary.test.mjs", "test/regression-audit-round2.test.mjs"]
-          : ["--test", "test/client.test.mjs", "test/render.test.mjs"];
-      await run("node", suite, { cwd: root });
-    } catch {
-      green = false;
-    }
-    if (green) {
-      lines.push(`SURVIVED ${name} —— 没有任何测试变红！`);
-      survived++;
-    } else {
-      lines.push(`killed ${name}`);
-      killed++;
-    }
-    await writeFile(file, source, "utf8");
+async function checkMutations(cwd) {
+  // 在仓库内建副本以复用已安装的依赖。测试文件使用相对路径加载副本中的源码。
+  for (const entry of ["package.json", "client.js", "lib", "locale", "test"]) {
+    await cp(join(root, entry), join(cwd, entry), { recursive: true });
   }
-} finally {
-  // 三个被变异的目标文件都必须回到原文（脚本改完要还原，否则套件会跑在变异态上）。
-  for (const [file, source] of [[CLIENT, original], [SERVICE, originalService], [ARTIFACTS, originalArtifacts]]) {
-    const now = await readFile(file, "utf8");
-    if (now !== source) {
-      lines.push(`!! ${file} 未还原，强制写回`);
+  const baseline = new Set(Object.values(targets).flatMap(([, tests]) => tests));
+  await runSuite(cwd, [...baseline]);
+
+  let killed = 0;
+  for (const [name, [find, replace], target = "client"] of MUTANTS) {
+    const [path, tests] = targets[target];
+    const file = join(cwd, path);
+    const source = await readFile(file, "utf8");
+    if (find === replace || !source.includes(find)) {
+      console.log(`SKIP ${name} —— 未匹配可用的变异位置`);
+      continue;
+    }
+
+    await writeFile(file, source.replace(find, () => replace), "utf8");
+    await run(process.execPath, ["--check", file], { cwd });
+    try {
+      await runSuite(cwd, tests);
+      console.log(`SURVIVED ${name}`);
+    } catch (error) {
+      // 启动失败、进程被终止等基础设施异常不能算成有效断言。
+      if (error.code !== 1 || !/^# fail [1-9]/m.test(error.stdout)) throw error;
+      console.log(`killed ${name}`);
+      killed += 1;
+    } finally {
       await writeFile(file, source, "utf8");
     }
   }
+
+  const survived = MUTANTS.length - killed;
+  console.log(`\nkilled ${killed} / survived ${survived}`);
+  if (survived) process.exitCode = 1;
 }
 
-lines.push("", `killed ${killed} / survived ${survived}`);
-console.log(lines.join("\n"));
+const cwd = await mkdtemp(join(root, ".mutations-"));
+try {
+  await checkMutations(cwd);
+} finally {
+  await rm(cwd, { recursive: true, force: true });
+}

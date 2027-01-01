@@ -119,8 +119,7 @@ jobs:
 
   mutation:
     name: 变异测试（survived 必须为 0）
-    # 它要改源码再还原：慢，且会和同一个 checkout 上的并发改动打架，
-    # 所以只在 main 推送或手动触发时跑，不进 PR 的必经路径。
+    # 变异测试逐项运行，只在 main 推送或手动触发时执行。
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     permissions:
@@ -132,16 +131,16 @@ jobs:
         with:
           node-version: '22'
 
+      - name: 安装基线测试需要的依赖
+        run: npm ci --no-audit --no-fund
+
       - name: 跑变异测试，并显式区分 killed 与 SKIP
         run: |
           set -o pipefail
           status=0
           node test/mutate-tokens-official.mjs | tee mutation.log || status=$?
 
-          # 【为什么不能只看退出码】脚本在「原文未命中」时打 SKIP，并把该条**计入
-          # survived**（见 test/mutate-tokens-official.mjs 的 !source.includes(find) 分支）。
-          # 也就是说：源码一旦改了写法，变异会悄无声息地退化成 SKIP，脚本仍然退出 0，
-          # 而断言其实一条都没咬到 —— 「绿着的装饰品」。所以这里必须要求 survived = 0。
+          # 退出码和计数都要检查。SKIP 也计入 survived。
           summary=$(grep -E '^killed [0-9]+ / survived [0-9]+$' mutation.log | tail -1)
           if [ -z "${summary}" ]; then
             echo "::error::没读到 'killed N / survived M' 汇总行 —— 变异脚本没跑完"

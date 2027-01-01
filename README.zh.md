@@ -215,7 +215,7 @@ DSH 0.3 的 `dsh-client-modules` 每次激活都会按 Schemastery 节点（`typ
 | `titleFetchConcurrency` | `8` | 折叠标题时的分片并发 |
 | `titleLimit` | `100` | 每页为未命中/过期行读盘取标题的预算；已缓存标题仍零 IO 填入（`0` 只停新读取，缓存标题照常显示） |
 | `titleSearchLimit` | `40` | 搜索时**单独**的标题读盘预算（与 `titleLimit` 独立，不受 `titleLimit: 0` 关闭影响）；预算外未缓存行如实计入 `titles.truncated` 并显示在底部统计里 |
-| `runningProbeTtlMs` | `1000` | 列表筛选运行态快照的 TTL。删除路径**不吃陈旧 TTL 缓存**：单条删除每次新鲜探测，批量删除共享批前刚取的一份新鲜快照；`0` 则连批内也逐条强制重探。 |
+| `runningProbeTtlMs` | `1000` | 保留旧配置名。正值让整批共享批前快照，`0` 让每条删除前重新探测。单条删除总是重查。列表只合并正在进行的读取。 |
 | `auditMaxBytes` | `4194304` | 审计文件轮转阈值（4 MiB）。超过就把当前文件改名为 `.1`，旧的依次后推；`0` = 不轮转 |
 | `auditRotateKeep` | `3` | 轮转保留的历史份数（不含当前文件）。超出该份数的最旧一份会被删除 |
 
@@ -324,6 +324,9 @@ npm run verify:official     # 官方协议隔离验收（需本机安装对应�
 |---|---|
 | `lib/index.js` | `apply(ctx, config)` —— 组装并注册宿主路由 |
 | `lib/service.js` | `deleteSession` —— 唯一的删除实现 |
+| `lib/host.js` | 宿主能力、运行状态与归档信息 |
+| `lib/session-list.js` | 会话快照、筛选、分页与标题缓存 |
+| `lib/batch.js` | 批量去重、投影缓存合并清理与结果统计 |
 | `lib/artifacts.js` | 投影缓存回退清理守卫 + 路径/符号链接约束 |
 | `lib/http.js` | 同源检查、请求体上限、状态码 |
 | `lib/config.js` | `Config` schema 与默认值 |

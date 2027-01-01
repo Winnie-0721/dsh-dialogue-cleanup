@@ -28,6 +28,7 @@ test-output.tap
 *.tap
 tap*.txt
 mutation.log
+/.mutations-*/
 
 # 截图脚本的中间产物（PNG 才入库）
 docs/assets/*.html

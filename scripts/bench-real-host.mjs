@@ -22,7 +22,7 @@
  *   --base <url>  覆盖基址；也可用环境变量 DC_BASE
  *
  * 冷态的取得方式（重要）：
- *   lib/service.js 里 TTL 判定是 `now - hit.at < ttl`，命中**不刷新** hit.at，
+ *   lib/session-list.js 里 TTL 判定是 `now - hit.at < titleTtl`，命中**不刷新** hit.at，
  *   所以冷态只能等 titleCacheTtlMs（默认 300 s）自然过期。一次冷样本至少 5 分钟。
  *   不要用重启宿主来制造冷态——重启会把首查变成最坏情况（实测 3.8-5.3 s），污染对比。
  */

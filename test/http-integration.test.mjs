@@ -169,3 +169,19 @@ test("checkOrigin：Origin 协议与请求协议不一致时拒绝（跨协议 C
   const reqSame = { headers: { origin: "http://127.0.0.1:4866", host: "127.0.0.1:4866" }, socket: { remoteAddress: "127.0.0.1" } };
   assert.equal(checkOrigin(reqSame).ok, true);
 });
+test("真实 HTTP：list 和 delete 拒绝非对象 JSON，立即返回 400", async (t) => {
+  const srv = await startRealServer();
+  t.after(srv.close);
+  for (const route of ["list", "delete"]) {
+    for (const body of ["null", "[]", "true"]) {
+      const response = await fetch(srv.url("/api-ext/dialogue-cleanup/" + route), {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: srv.url("") },
+        body,
+        signal: AbortSignal.timeout(3000),
+      });
+      assert.equal(response.status, 400);
+      assert.equal((await response.json()).error.code, "bad-request");
+    }
+  }
+});

@@ -1,4 +1,4 @@
-import { test, beforeEach } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   inspectRunning,
@@ -8,11 +8,8 @@ import {
   createService,
   readArchivedSessionIds,
   projectKey,
-  __resetInFlight,
 } from "../lib/service.js";
 import { resolveConfig } from "../lib/config.js";
-
-beforeEach(() => { __resetInFlight(); });
 
 function makeStrictCtx(services = {}) {
   const injected = new Set(["webServer"]);
@@ -158,14 +155,12 @@ test("deleteSession：requireIdleSession:false 时运行中的会话交由官方
 
 test("deleteSession：插件绝不伪造 api-session/removed（侧栏行由官方链路清理）", async () => {
   const emitted = [];
-  const { service } = makeOfficialService({ deleteImpl: async (id) => [id] });
-  // 取内部 ctx：通过 getService 拿到再塞 emit 到 ctx 上由闭包读取；这里直接验证无 emit 调用。
-  const { service: svc2 } = makeOfficialService({ deleteImpl: async (id) => [id] });
-  void service; void emitted;
-  const r = await svc2.deleteSession("s1");
+  const { service, ctx } = makeOfficialService({ deleteImpl: async (id) => [id] });
+  ctx.emit = (...args) => emitted.push(args);
+  const r = await service.deleteSession("s1");
   assert.equal(r.ok, true);
-  assert.equal(r.value.announced, undefined, "不再返回手动 announced 字段");
   assert.equal(r.value.announced, undefined);
+  assert.deepEqual(emitted, []);
 });
 
 test("幂等单飞：同一 id 的并发请求只触发一次官方删除", async () => {
@@ -231,4 +226,66 @@ test("Config 未知配置键必须报 issues（响亮失败）", async () => {
   const out = Config["~standard"].validate({ unknownKey: 1 });
   assert.ok(Array.isArray(out.issues) && out.issues.some((i) => i.path[0] === "unknownKey"));
   assert.equal(Config["~standard"].validate({ audit: false }).issues, undefined);
+});
+
+test("审计抛错只标记降级，保留宿主已确认的删除或 noop 结果", async () => {
+  const { service } = makeOfficialService({
+    config: { removeProjectionCache: false },
+    deleteImpl(id) {
+      if (id === "gone") throw Object.assign(new Error("missing"), { name: "WorkspaceUnknownSessionError" });
+      return [id];
+    },
+    audit: { async record() { throw new Error("audit offline"); } },
+  });
+  for (const id of ["deleted", "gone"]) {
+    const r = await service.deleteSession(id);
+    assert.equal(r.ok, true);
+    assert.equal(r.value.nothingDeleted, id === "gone");
+    assert.equal(r.value.audit.ok, false);
+    assert.equal(r.value.complete, false);
+    assert.equal(r.value.partial, true);
+    assert.deepEqual(r.value.degradations, [{ step: "audit", reason: "audit offline" }]);
+  }
+});
+
+test("不同宿主使用相同 id 时各自执行删除，结果不能跨实例共享", async () => {
+  const a = makeOfficialService({ deleteImpl: (id) => [id], config: { removeProjectionCache: false } });
+  const b = makeOfficialService({ items: [{ sessionId: "same", running: true }], deleteImpl: (id) => [id] });
+  const [deleted, refused] = await Promise.all([a.service.deleteSession("same"), b.service.deleteSession("same")]);
+  assert.equal(deleted.ok, true);
+  assert.equal(refused.error?.code, "refused");
+  assert.deepEqual(b.calls, []);
+});
+
+test("投影缓存域表保留仍被使用或无法确认归属的替代拼写", async () => {
+  const removed = [];
+  const ctx = {
+    sessionQuery: { listSessions: async () => [{ header: { id: "session-persisted" } }] },
+    agents: {
+      get(id) {
+        if (id === "session-offline") throw new Error("agents unavailable");
+        return id === "session-active" ? {} : undefined;
+      },
+    },
+    storageDomain: {
+      get: () => ({
+        table: () => ({
+          get: () => ({}),
+          async deleteMany(keys) { removed.push(...keys); return keys.length; },
+        }),
+      }),
+    },
+  };
+  const service = createService(ctx, resolveConfig({ removeProjectionCache: true, matchAlternateIdSpelling: true }), {});
+  const ids = ["persisted", "active", "offline", "orphan"];
+  const summary = await service.cleanupDeletedProjectionCaches(ids);
+  assert.deepEqual(removed, [...ids, "session-orphan"]);
+  assert.equal(summary.count, 5);
+});
+
+test("宿主只有 sessionQuery 时仍能列出会话，能力探测与列表行为一致", async () => {
+  const ctx = { sessionQuery: { listSessions: async () => [] } };
+  const service = createService(ctx, resolveConfig({ audit: false }), {});
+  assert.equal(service.capabilities().listSessions, true);
+  assert.equal((await service.listSessions()).ok, true);
 });

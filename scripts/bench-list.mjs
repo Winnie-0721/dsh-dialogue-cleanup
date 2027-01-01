@@ -13,6 +13,7 @@
  *
  * 用法：node scripts/bench-list.mjs [--sessions=50] [--title-ms=65] [--rounds=10]
  */
+import { isDeepStrictEqual } from "node:util";
 import { createService } from "../lib/service.js";
 import { resolveConfig } from "../lib/config.js";
 
@@ -156,11 +157,10 @@ async function run() {
       console.log(`  total        ${fmt(rec.totalMs)}   (墙钟 ${wall.toFixed(0)}ms)`);
       console.log(`  ├ sessions    ${fmt(rec.sessionsMs)}  ${pct(rec.sessionsMs)}`);
       console.log(`  ├ runningState ${fmt(rec.runningStateMs)}  ${pct(rec.runningStateMs)}`);
-      console.log(`  ├ titles      ${fmt(rec.titlesMs)}  ${pct(rec.titlesMs)}   ← 占比最大即为瓶颈`);
+      console.log(`  ├ titles      ${fmt(rec.titlesMs)}  ${pct(rec.titlesMs)}`);
       console.log(`  ├ filterSort  ${fmt(rec.filterSortPageMs)}  ${pct(rec.filterSortPageMs)}`);
       console.log(`  └ serialize   ${fmt(rec.serializeMs)}  ${pct(rec.serializeMs)}`);
-      const sum = rec.sessionsMs + rec.runningStateMs + rec.titlesMs + rec.filterSortPageMs + rec.serializeMs;
-      console.log(`  分段合计 ${fmt(sum)} vs total ${fmt(rec.totalMs)}（差值=未计部分，如 archived 读取）`);
+      console.log("  sessions 与 runningState 并行读取，耗时有重叠。total 还包含快照合并和分类耗时。");
     }
   }
 
@@ -217,19 +217,26 @@ async function run() {
     console.log(`  结果数 ${r.value.total} · titles=${JSON.stringify(r.value.titles)}`);
   }
 
-  // ── 场景 4：并发 8 个查询（同一实例，冷缓存）──
+  // ── 场景 4：每轮同一新实例上并发 8 个查询，比较逐页内容和统计 ──
   {
-    const svc = makeService();
+    const samples = [];
     const before = { ...counters };
-    const t0 = performance.now();
-    const rs = await Promise.all(Array.from({ length: 8 }, () => svc.listSessions({ pageSize: PAGE_SIZE })));
-    const elapsed = performance.now() - t0;
-    const after = counters;
-    console.log(`\n【场景 4】8 并发查询（冷缓存）`);
-    console.log(`  总耗时 ${fmt(elapsed)} · 全部结果一致: ${rs.every((r) => r.value.total === rs[0].value.total)}`);
+    let consistent = true;
+    for (let i = 0; i < ROUNDS; i += 1) {
+      const svc = makeService();
+      const t0 = performance.now();
+      const rs = await Promise.all(Array.from({ length: 8 }, () => svc.listSessions({ pageSize: PAGE_SIZE })));
+      samples.push(performance.now() - t0);
+      const pages = rs.map(({ value: { tookMs, ...page } }) => page);
+      if (!pages.every((page) => isDeepStrictEqual(page, pages[0]))) consistent = false;
+    }
+    const s = stats(samples);
+    const perRound = (key) => (counters[key] - before[key]) / ROUNDS;
+    console.log(`\n【场景 4】8 并发查询（冷缓存）× ${ROUNDS}`);
+    console.log(`  P50 ${fmt(s.p50)} · P95 ${fmt(s.p95)} · 全部结果一致: ${consistent}`);
     console.log(
-      `  I/O 增量：corpus +${after.corpus - before.corpus} · summary +${after.summary - before.summary} · ` +
-        `titleCalls +${after.titleCalls - before.titleCalls}（读 ${after.titleIds - before.titleIds} 条标题）`,
+      `  每轮平均 I/O：corpus +${perRound("corpus")} · summary +${perRound("summary")} · ` +
+        `titleCalls +${perRound("titleCalls")}（读 ${perRound("titleIds")} 条标题）`,
     );
   }
 
@@ -273,7 +280,7 @@ async function run() {
         path: null,
       });
       try {
-        const r = await svc2.listSessions({ pageSize: 10 });
+        const r = await svc2.listSessions({ kind: "all", pageSize: 10 });
         if (r.ok !== true) {
           console.log(`  ${label.padEnd(10)} 返回错误 ${r.error.code}`);
           continue;

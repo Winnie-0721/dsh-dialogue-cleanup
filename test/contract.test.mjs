@@ -623,9 +623,6 @@ test("端到端：空闲且无 agent 的会话走官方 deleteSession 事务（�
 });
 
 test("幂等单飞：同一 id 的并发请求复用同一个 Promise", async () => {
-  const { createService, __resetInFlight } = await import("../lib/service.js");
-  __resetInFlight();
-
   let listCalls = 0;
   const services = {
     sessionController: { list: async () => { listCalls += 1; return { items: [] }; } },
@@ -1071,36 +1068,13 @@ test("归档：default 隐藏已归档（显式请求时）", async () => {
 });
 
 test("归档：客户端与服务端的默认值必须一致（防「界面切了接口没切」）", async () => {
-  // 从源码读取两个默认值，锁死它们相等。
-  // 为什么值得单测：这两个默认值分散在 client.js（useState 初值）与
-  // lib/service.js（请求缺省兜底）两处，改一处忘另一处时，
-  // 表现是「首次加载正常、手动切换后回不去」这类只在特定路径复现的偏差。
   const { readFile } = await import("node:fs/promises");
-  const path = await import("node:path");
-  const { fileURLToPath } = await import("node:url");
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-
-  const clientSrc = await readFile(path.join(root, "client.js"), "utf8");
-  const serviceSrc = await readFile(path.join(root, "lib/service.js"), "utf8");
-
-  const clientDefault = /archived:\s*"(default|show|only)"/.exec(clientSrc)?.[1];
-  assert.ok(clientDefault, "必须能从 client.js 读到 archived 默认值");
-
-  // 服务端是三元：只有 default / only 被显式识别，其余（含 undefined）落到兜底值。
-  // 注意取**最后一段冒号之后**的兜底值 —— 直接搜整行会误判：
-  // `request?.archived === "show" ? … : "default"` 这行里也含 "show"（在比较里）。
-  const svcLine = /const archivedFilter\s*=\s*([^;]+);/.exec(serviceSrc)?.[1];
-  assert.ok(svcLine, "必须能从 service.js 读到 archivedFilter 默认逻辑");
-  const fallback = /:\s*"(default|show|only)"\s*$/.exec(svcLine.trim())?.[1];
-  assert.ok(fallback, `必须能从服务端三元表达式里取出兜底值（当前：${svcLine.trim().slice(0, 90)}）`);
-  const serverDefault = fallback;
-  assert.equal(serverDefault, "show", "服务端兜底必须是 show");
-
-  assert.equal(
-    clientDefault,
-    serverDefault,
-    `客户端默认（${clientDefault}）必须与服务端兜底（${serverDefault}）一致`,
-  );
+  const client = await readFile(new URL("../client.js", import.meta.url), "utf8");
+  const clientDefault = /archived:\s*"(default|show|only)"/.exec(client)?.[1];
+  const { service } = makePanelCtx();
+  const { value } = await service.listSessions();
+  assert.equal(value.archived.filter, "show");
+  assert.equal(clientDefault, value.archived.filter);
 });
 
 test("归档：show 显示全部并逐行标记 archived", async () => {
@@ -1239,26 +1213,13 @@ test("空会话：only 只显示空会话", async () => {
 });
 
 test("空会话：客户端与服务端的默认值必须一致（防「界面切了接口没切」）", async () => {
-  // 与归档默认值同一个理由：默认值分散在 client.js（useState 初值）与
-  // lib/service.js（请求缺省兜底）两处，改一处忘另一处会只在特定路径复现。
   const { readFile } = await import("node:fs/promises");
-  const path = await import("node:path");
-  const { fileURLToPath } = await import("node:url");
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-
-  const clientSrc = await readFile(path.join(root, "client.js"), "utf8");
-  const serviceSrc = await readFile(path.join(root, "lib/service.js"), "utf8");
-
-  const clientDefault = /blank:\s*"(hide|show|only)"/.exec(clientSrc)?.[1];
-  assert.ok(clientDefault, "必须能从 client.js 读到 blank 默认值");
-
-  const svcLine = /const blankFilter\s*=\s*([^;]+);/.exec(serviceSrc)?.[1];
-  assert.ok(svcLine, "必须能从 service.js 读到 blankFilter 默认逻辑");
-  const fallback = /:\s*"(hide|show|only)"\s*$/.exec(svcLine.trim())?.[1];
-  assert.ok(fallback, `必须能从服务端三元表达式里取出兜底值（当前：${svcLine.trim().slice(0, 90)}）`);
-
-  assert.equal(fallback, "hide", "服务端兜底必须是 hide");
-  assert.equal(clientDefault, fallback, `客户端默认（${clientDefault}）必须与服务端兜底（${fallback}）一致`);
+  const client = await readFile(new URL("../client.js", import.meta.url), "utf8");
+  const clientDefault = /blank:\s*"(hide|show|only)"/.exec(client)?.[1];
+  const { service } = makePanelCtx();
+  const { value } = await service.listSessions();
+  assert.equal(value.blank.filter, "hide");
+  assert.equal(clientDefault, value.blank.filter);
 });
 
 test("空会话：筛选不得改变删除能力判定（空会话照样可删）", async () => {
@@ -1712,4 +1673,22 @@ test("routes：status 的 detachLive 探针反映官方 deleteSession 是否可�
   const withoutOfficial = await probe({ sessions: { store: new Map([["s1", { detach() {} }]]) } });
   assert.equal(withoutOfficial.officialDeleteSession, false, "仅有私有 store 不能算官方删除能力");
   assert.equal(withoutOfficial.publicSessionLock, false);
+});
+
+test("路由拒绝非 owner 后立即返回，不继续读取列表或重复写响应", async () => {
+  const { apply } = await import("../lib/index.js");
+  const routes = new Map();
+  let reads = 0;
+  apply({
+    effect: (fn) => fn(),
+    webServer: { register: ({ path, handler }) => routes.set(path, handler) },
+    sessionQuery: { listSessions: async () => { reads += 1; return []; } },
+  }, { audit: false });
+  for (const route of ["list", "delete"]) {
+    const res = makeRes();
+    await routes.get("/api-ext/dialogue-cleanup/" + route)(makeReq({ method: route === "list" ? "GET" : "POST" }), res);
+    assert.equal(reads, 0);
+    assert.equal(res.captured.status, 403);
+    assert.equal(JSON.parse(res.captured.body).error.code, "forbidden");
+  }
 });

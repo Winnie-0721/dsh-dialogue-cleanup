@@ -3,14 +3,13 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile, rm, stat, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createService, __resetInFlight } from "../lib/service.js";
+import { createService } from "../lib/service.js";
 import { resolveConfig } from "../lib/config.js";
 
 let counter = 0;
 const auditOff = { record: async () => ({ ok: true, path: null }), enabled: false, path: null };
 
 async function makeEnv({ services = {}, config = {}, audit = auditOff, deleteImpl } = {}) {
-  __resetInFlight();
   const base = await mkdtemp(join(tmpdir(), `dscc-fi-${counter += 1}-`));
   const root = join(base, "sessions");
   const prevHome = process.env.DSH_HOME;

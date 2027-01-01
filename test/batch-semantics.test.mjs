@@ -4,7 +4,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { __resetInFlight } from "../lib/service.js";
 
 let counter = 0;
 
@@ -25,8 +24,7 @@ function makeRes() {
   };
 }
 
-async function makeApp({ runningIds = [], knownIds = [], hooks = {} } = {}) {
-  __resetInFlight();
+async function makeApp({ runningIds = [], knownIds = [], hooks = {}, config = {} } = {}) {
   const { apply } = await import("../lib/index.js");
   const base = await mkdtemp(join(tmpdir(), `dscc-batch-${counter += 1}-`));
   const prevHome = process.env.DSH_HOME;
@@ -38,7 +36,11 @@ async function makeApp({ runningIds = [], knownIds = [], hooks = {} } = {}) {
     ...knownIds.map((id) => ({ sessionId: id, running: false, blank: false, updatedAt: 1 })),
   ];
   const services = {
-    sessionController: { list: async () => ({ items }) },
+    sessionController: { list: async () => {
+      hooks.onProbe?.();
+      return { items };
+    } },
+    storageDomain: { get: () => ({ table: () => ({ deleteMany: hooks.deleteMany }) }) },
     workspaceRegistry: {
       async deleteSession(id) {
         if (!known.has(id)) {
@@ -64,7 +66,7 @@ async function makeApp({ runningIds = [], knownIds = [], hooks = {} } = {}) {
     webServer: { register(route) { routes.set(route.path, route.handler); return () => {}; } },
     effect: (cb) => cb(),
   };
-  apply(ctx, { audit: false, matchAlternateIdSpelling: false, removeProjectionCache: false });
+  apply(ctx, { audit: false, matchAlternateIdSpelling: false, removeProjectionCache: false, ...config });
 
   const call = async (payload) => {
     const res = makeRes();
@@ -166,4 +168,42 @@ test("§4.4 批量：非法 id → outcome=blocked，不重试，且不影响其
     assert.ok(!v.retry.includes("../evil"));
     assert.deepEqual(app.deleted, ["good-1"]);
   } finally { await app.restore(); }
+});
+test("批量缓存清理失败时，逐项结果和汇总一致，不引导重复删除", async (t) => {
+  const app = await makeApp({
+    knownIds: ["a", "b"],
+    config: { removeProjectionCache: true },
+    hooks: { deleteMany() { throw new Error("cache unavailable"); } },
+  });
+  t.after(app.restore);
+  const { body } = await app.call({ sessionIds: ["a", "b"] });
+  const v = body.value;
+  assert.equal(v.allComplete, false);
+  assert.equal(v.complete, 0);
+  assert.equal(v.degraded, 2);
+  assert.equal(v.partial, 2);
+  assert.equal(v.deletedCount, 2);
+  assert.deepEqual(v.retry, []);
+  assert.deepEqual(v.degradations, [{ step: "projectionCache", reason: "cache unavailable", batch: true }]);
+  for (const row of v.outcomes) {
+    assert.equal(row.outcome, "deleted");
+    assert.equal(row.complete, false);
+    assert.equal(row.degraded, true);
+    assert.equal(row.value.complete, false);
+    assert.equal(row.value.partial, true);
+    assert.equal(row.retryable, false);
+  }
+});
+
+test("严格模式只按去重后的合法会话探测，无额外批前探测", async (t) => {
+  let probes = 0;
+  const app = await makeApp({
+    knownIds: ["a", "b"],
+    config: { runningProbeTtlMs: 0 },
+    hooks: { onProbe() { probes += 1; } },
+  });
+  t.after(app.restore);
+  const { body } = await app.call({ sessionIds: ["a", "a", null, "b"] });
+  assert.equal(body.value.total, 3);
+  assert.equal(probes, 2);
 });

@@ -5,8 +5,9 @@ import { mkdtempSync, writeFileSync, mkdirSync, existsSync, rmSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readJsonBody } from "../lib/http.js";
-import { createService, __resetInFlight } from "../lib/service.js";
+import { createService } from "../lib/service.js";
 import { resolveConfig } from "../lib/config.js";
+import { deleteBatch } from "../lib/batch.js";
 import { apply } from "../lib/index.js";
 
 const auditOff = { record: async () => ({ ok: true, path: null }), enabled: false, path: null };
@@ -22,7 +23,6 @@ test("readJsonBody：无 socket 句柄保活时超时定时器仍会触发并 re
 });
 
 test("投影缓存清理：优先走官方域表 deleteMany 覆盖全部 deletedIds（含级联后代）且不 close 域（P1-2 / OPT-1）", async () => {
-  __resetInFlight();
   const deletedKeysBatches = [];
   let closedCalled = false;
   let listSessionsCalled = 0;
@@ -64,31 +64,6 @@ test("投影缓存清理：优先走官方域表 deleteMany 覆盖全部 deleted
 });
 
 test("批量删除：整批汇总后只统一调用一次投影缓存清理，并汇总 deletedCount（OPT-1）", async () => {
-  __resetInFlight();
-  const cleanupCalls = [];
-  const service = {
-    freshRunningSnapshotForBatch: async () => ({ available: true, byId: new Map() }),
-    async deleteSession(id, _actor, options) {
-      assert.equal(options.skipCacheCleanup, true, "批量内应推迟到整批结束后统一清缓存");
-      return { ok: true, value: { deletedIds: [id, "child-" + id], deletedCount: 2, partial: false, complete: true, nothingDeleted: false } };
-    },
-    async cleanupDeletedProjectionCaches(ids) {
-      cleanupCalls.push([...ids]);
-      return { count: ids.length, degradations: [], error: null };
-    },
-  };
-  // 用 apply 的 delete 批量入口走真实路由逻辑（peer 为 owner）
-  const routes = new Map();
-  const ctx = {
-    logger: { warn() {}, debug() {} },
-    get: (k) => (k === "workspaceRegistry" ? {} : undefined),
-    webServer: { register(r) { routes.set(r.path, r.handler); return () => {}; } },
-    effect: (cb) => cb(),
-  };
-  // apply 内部自建 service；这里直接测通过 workspaceRegistry mock 驱动 service 批量逻辑
-  const { Readable } = await import("node:stream");
-  void service; void ctx; void Readable;
-  // 改走真实 createService + 域 mock，验证两次 deleteSession 后手动汇总一次 deleteMany
   const calls = [];
   const mockCtx = {
     logger: { warn() {}, debug() {} },
@@ -99,18 +74,14 @@ test("批量删除：整批汇总后只统一调用一次投影缓存清理，�
     storageDomain: { get: () => ({ table: () => ({ deleteMany: async (keys) => { calls.push(keys); return keys.length; }, get: () => undefined }) }) },
   };
   const svc = createService(mockCtx, resolveConfig({ audit: false }), auditOff);
-  const r1 = await svc.deleteSession("b1", { kind: "test" }, { skipCacheCleanup: true });
-  const r2 = await svc.deleteSession("b2", { kind: "test" }, { skipCacheCleanup: true });
-  assert.equal(calls.length, 0, "批量中途不做缓存清理");
-  const allIds = [...new Set([...(r1.value.deletedIds ?? []), ...(r2.value.deletedIds ?? [])])];
-  const sum = await svc.cleanupDeletedProjectionCaches(allIds);
+  const sum = await deleteBatch(svc, ["b1", "b2"], { kind: "test" });
   assert.equal(calls.length, 1, "整批只合并调一次 deleteMany");
-  assert.deepEqual(allIds.sort(), ["b1", "b1-sub", "b2", "b2-sub"].sort());
-  assert.equal(sum.count, 4);
+  assert.deepEqual(calls[0].sort(), ["b1", "b1-sub", "b2", "b2-sub"].sort());
+  assert.equal(sum.cacheFiles, 4);
+  assert.equal(sum.deletedCount, 4);
 });
 
 test("结果回执：noop 会话也带 audit 字段（不误报审计未开启）（P1-3）", async () => {
-  __resetInFlight();
   const recorded = [];
   const ctx = {
     logger: { warn() {}, debug() {} },
@@ -136,7 +107,6 @@ test("结果回执：noop 会话也带 audit 字段（不误报审计未开启�
 });
 
 test("标题搜索：titleLimit=0 时独立搜索预算仍生效；预算外缓存标题零 IO 命中（P2-1）", async () => {
-  __resetInFlight();
   const makeWorld = async (cfg) => {
     const headers = Array.from({ length: 50 }, (_, i) => ({
       id: `s-${i}`, createdAt: 1000 + i, cwd: "/tmp/p",
@@ -166,7 +136,6 @@ test("标题搜索：titleLimit=0 时独立搜索预算仍生效；预算外缓�
   assert.equal(ra.ok, true);
   assert.ok(a.getIo() > 0 && ra.value.items.length === 1, "独立搜索预算不应被 titleLimit=0 关闭");
 
-  __resetInFlight();
   const b = await makeWorld({ titleLimit: 100, titleSearchLimit: 40 });
   await b.service.listSessions({ page: 1, pageSize: 50 });
   const before = b.getIo();
@@ -177,7 +146,6 @@ test("标题搜索：titleLimit=0 时独立搜索预算仍生效；预算外缓�
 });
 
 test("运行探测：runningProbeTtlMs=0 时不使用批前旧快照拦截已运行会话（P2-2）", async () => {
-  __resetInFlight();
   let runningNow = false;
   let officialDeleted = false;
   const ctx = {
@@ -201,7 +169,6 @@ test("运行探测：runningProbeTtlMs=0 时不使用批前旧快照拦截已运
 });
 
 test("列表快照缓存：TTL 内合并 in-flight 请求不重复拉全量，refresh=true 与删除后主动失效（OPT-2）", async () => {
-  __resetInFlight();
   let corpusCalls = 0;
   const ctx = {
     logger: { warn() {}, debug() {} },
@@ -225,7 +192,6 @@ test("列表快照缓存：TTL 内合并 in-flight 请求不重复拉全量，re
 });
 
 test("权限与重试收口：peer 缺失或未知一律 403；cleanup-unavailable 与 origin-refused 不重试（P3）", async () => {
-  __resetInFlight();
   const routes = new Map();
   const ctx = {
     logger: { warn() {}, debug() {} },
@@ -264,7 +230,6 @@ test("权限与重试收口：peer 缺失或未知一律 403；cleanup-unavailab
 
 
 test("变异守护 N5：对偶拼写对应另一个真实会话时，回退缓存清理不删它的文件", async () => {
-  __resetInFlight();
   const home = mkdtempSync(join(tmpdir(), "dscc-n5-"));
   const prev = process.env.DSH_HOME;
   process.env.DSH_HOME = home;
@@ -294,7 +259,6 @@ test("变异守护 N5：对偶拼写对应另一个真实会话时，回退缓�
 });
 
 test("变异守护 N6：持久语料不可读（守卫不可用）时，回退缓存清理不碰对偶拼写缓存", async () => {
-  __resetInFlight();
   const home = mkdtempSync(join(tmpdir(), "dscc-n6-"));
   const prev = process.env.DSH_HOME;
   process.env.DSH_HOME = home;
@@ -324,7 +288,6 @@ test("变异守护 N6：持久语料不可读（守卫不可用）时，回退�
 });
 
 test("变异守护 N8：投影缓存域表 deleteMany 写失败时 complete=false 且 partial=true", async () => {
-  __resetInFlight();
   const ctx = {
     logger: { warn() {}, debug() {} },
     get(name) {
@@ -342,7 +305,6 @@ test("变异守护 N8：投影缓存域表 deleteMany 写失败时 complete=fals
 });
 
 test("变异守护 N9：默认 TTL 下删除会话也不吃旧运行态缓存快照", async () => {
-  __resetInFlight();
   let runningNow = false;
   let officialDeleted = false;
   const ctx = {
@@ -355,7 +317,7 @@ test("变异守护 N9：默认 TTL 下删除会话也不吃旧运行态缓存快
     },
   };
   const svc = createService(ctx, resolveConfig({ audit: false, runningProbeTtlMs: 60000, requireIdleSession: true }), auditOff);
-  await svc.listSessions({}); // 用 idle 填充 TTL 运行态缓存
+  await svc.listSessions({}); // 列表读取时还是 idle
   runningNow = true;
   const r = await svc.deleteSession("fresh-a", { kind: "test" });
   assert.equal(r.ok, false, "TTL 内刚变成 running 的会话必须被新鲜探测拦住");
