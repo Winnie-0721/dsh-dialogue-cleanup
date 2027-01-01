@@ -9,6 +9,7 @@
   <a href="https://github.com/Winnie-0721/dsh-dialogue-cleanup/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Winnie-0721/dsh-dialogue-cleanup" /></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg" /></a>
   <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="DeepSeek Harness 0.4.0-0 ~ 0.5.0-0" src="https://img.shields.io/badge/DeepSeek%20Harness-%3E%3D0.4.0--0%20%3C0.5.0--0-blue" /></a>
+  <a href="https://dsh-plugin.org/plugins/winnie-0721/dsh-dialogue-cleanup"><img alt="Listed on dsh-plugin.org" src="https://dsh-plugin.org/badges/listed.svg" /></a>
 </p>
 
 <p align="center"><strong>在运行中的 DeepSeek Harness Web 界面里删掉会话 —— 不用重启，也不用离开当前窗口。</strong></p>
@@ -37,6 +38,7 @@
   由两个薄适配层通向它 —— HTTP 契约与 slot UI —— 因此单条删除与批量删除**不可能各自漂移**。
 - **运行中的会话是「拒绝」，不是「猜」。** `deletable` 由宿主判定，UI 不去猜；宿主会拒的，界面根本不给选。
 - **置顶会话保护（CLEAN-02）。** 已置顶会话显示「置顶」徽标、不可在面板勾选；服务端删除前实时读取 `workspaceRegistry.pinnedSessionIds` 二次校验，置顶目标返回 `pinned`、置顶状态不可读返回 `pinned-unavailable`，绝不调用官方删除。保护只针对直接选中的根会话；未置顶的父会话仍可删除（其子代理随父级联）。如需关闭可设 `protectPinned: false`。
+- **快捷清理规则（CLEAN-01）。** 面板筛选栏上方提供 6 个快捷胶囊：「空会话」「已归档 ≥30 天」「已归档 ≥90 天」「当前项目已归档」「未活动 ≥30 天」「未活动 ≥90 天」。**只切换候选视图，绝不自动勾选**；切换预设或点回「全部会话」都会清空当前勾选，手动修改下拉框或搜索词会自动退出快捷预设（避免看不见的叠加规则）。所有预设统一排除**运行中、已置顶（含置顶状态不可读）、身份不明（unknown）**的会话；时间阈值基于最后活动时间（`updatedAt` 回退 `createdAt`，缺失时间一律不当过旧，含边界）；「当前项目已归档」必须先选定具体项目，绝不退化为全库归档。单条与批量删除端点本身未做任何改动。
 - **删除前级联预览（CLEAN-03）。** 确认弹窗打开时调用只读 `POST /preview`，按官方 `collectDeletionSet` 规则（仅 `origin` 为 `subagent` 或 `side` 的后代级联，普通 fork 不级联）列出「根 N 条 + 后代 M 条」、明确跳过原因和不会被连带删除的普通分支。父子同选时收缩为极大根不重复删。预览失败或没有有效目标时，「永久删除」按钮保持禁用；预览本身不写审计、不执行删除，并如实提示执行时官方会重新计算集合。
 - **已归档默认仍然显示。** 归档**不等于**删除：归档会话照样占磁盘，默认藏起来恰好会藏掉你想清理的那些。
   （官方侧栏默认隐藏；这里是三选一 —— `隐藏已归档` / `全部对话` / `仅显示已归档`，且**默认显示已归档**。）
@@ -335,6 +337,7 @@ npm run verify:official     # 官方协议隔离验收（需本机安装对应�
 | `lib/index.js` | `apply(ctx, config)` —— 组装并注册宿主路由 |
 | `lib/service.js` | `deleteSession` —— 唯一的删除实现（含置顶实时校验与级联预览入口） |
 | `lib/preview.js` | `buildDeletionPreview` —— 只读级联影响预览（纯函数，与官方 collectDeletionSet 规则一致） |
+| `lib/presets.js` | `expandPreset` / `matchesPresetRules` —— 快捷清理预设展开与安全过滤规则（纯函数） |
 | `lib/host.js` | 宿主能力、运行状态与归档信息 |
 | `lib/session-list.js` | 会话快照、筛选、分页与标题缓存 |
 | `lib/batch.js` | 批量去重、投影缓存合并清理与结果统计 |

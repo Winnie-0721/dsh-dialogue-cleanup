@@ -9,6 +9,7 @@
   <a href="https://github.com/Winnie-0721/dsh-dialogue-cleanup/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Winnie-0721/dsh-dialogue-cleanup" /></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg" /></a>
   <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="DeepSeek Harness >=0.4.0-0 <0.5.0-0" src="https://img.shields.io/badge/DeepSeek%20Harness-%3E%3D0.4.0--0%20%3C0.5.0--0-blue" /></a>
+  <a href="https://dsh-plugin.org/plugins/winnie-0721/dsh-dialogue-cleanup"><img alt="Listed on dsh-plugin.org" src="https://dsh-plugin.org/badges/listed.svg" /></a>
 </p>
 
 <p align="center"><strong>Delete DeepSeek Harness sessions from the running Web GUI — without restarting, without leaving the window.</strong></p>
@@ -247,6 +248,7 @@ They are reported truthfully rather than papered over:
 - **Default running-session guard.** `requireIdleSession` defaults to `true`. When turned off, the official `workspace/session-stop` flow stops agents, schedule tasks and jobs. Cross-process write locks are reserved by the official `sessionPersistence.reserveDeletion`; if another process (e.g. another CLI) holds the lock, `SessionAlreadyOwnedError` is thrown before any state changes.
 - **Persistence backend support.** Backends that report `capabilities().delete === false` (such as SQLite with shared history segments) are refused with `unsupported-backend` (409) rather than reporting a false success.
 - **Projection-cache cleanup guards.** In domain-table mode, `deleteMany` removes confirmed `deletedIds` plus only those alternate `session-` spellings that exist in the table and are not persisted sessions. In file-fallback mode, alternate spellings are skipped when the session corpus cannot be read. Symlinks and out-of-root real paths are never deleted.
+- **Quick-clean presets (CLEAN-01).** Six chips above the filter bar (Blank, Archived ≥30d/≥90d, Project archived, Inactive ≥30d/≥90d) switch the candidate view only — never auto-select, and always clear the current selection when switched or exited. Editing any normal filter/search exits the preset explicitly. Presets exclude running, pinned (or pin-unknown), and unknown-identity rows; age thresholds treat missing activity timestamps as ineligible and never fall back to 'old'; Project-archived requires a selected project. The delete endpoints themselves are unchanged.
 - **Pinned protection & cascade preview.** Pinned rows show a badge and cannot be checked; the server re-reads `pinnedSessionIds` before deleting (`pinned` / `pinned-unavailable` errors without calling the official API). Confirmation dialogs call read-only `POST /preview`, which computes expected descendants strictly by official `origin: subagent | side` rules (regular forks are listed as non-cascade and never counted as deleted), collapses parent+child double-selection into maximal roots, and disables confirmation until preview succeeds with at least one valid root. Preview never writes audit or deletes anything.
 - **Fresh running probes for deletion.** Single deletes probe fresh state. A batch snapshot is reused for at most 2 seconds before being re-fetched (`runningProbeTtlMs: 0` re-probes every item). With `requireIdleSession` enabled, if running state is unknown (`sessionController.list` and `agents.get` both unavailable), deletion refuses with `probe-unavailable` (retryable batch failure) rather than assuming idle. Audit writes verify ancestor `realpath` containment and reject symlinks (preventing `DSH_HOME` escape via junctions), and serialize size-check + rotation + append on one queue.
 - **The screenshots are real render output, not a live-GUI photograph.** They come from the actual
@@ -327,6 +329,7 @@ Two of these exist because the corresponding bug actually shipped and was caught
 |---|---|
 | `lib/index.js` | `apply(ctx, config)` — assembles and registers the host routes |
 | `lib/service.js` | `deleteSession` — the single deletion implementation |
+| `lib/presets.js` | `expandPreset` / `matchesPresetRules` — quick-clean preset expansion & safety rules |
 | `lib/host.js` | Host capabilities, running state and archive metadata |
 | `lib/session-list.js` | Session snapshots, filters, pagination and title caching |
 | `lib/batch.js` | Batch deduplication, shared projection cleanup and outcome totals |
